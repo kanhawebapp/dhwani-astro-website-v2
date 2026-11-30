@@ -96,15 +96,14 @@ export const GET_SERVICES = gql`
       description
       longText
       price
+      isActive
 
       category {
         id
         name
         slug
       }
-      astrologerMappings {
-        price
-      }
+     
     }
   }
 `;
@@ -115,36 +114,66 @@ export const GET_SERVICE = gql`
       id
       name
       slug
+
       image
       description
       longText
+      details
+
+      highlights
+
+      benefits {
+        title
+        description
+      }
+
+      duration
+      mode
+      bestFor
+      practitioner
+
+      howItWorks
+
+      faqs {
+        question
+        answer
+      }
+
+      testimonials {
+        content
+        clientName
+      }
+
+      seoTitle
+      metaDescription
+      primaryKeyword
+      supportingKeywords
+
       price
+      isActive
 
       category {
         id
         name
+        slug
       }
 
       astrologerMappings {
         id
         price
-
         astrologer {
           id
-          name
-          displayName
           profilePic
-          experience
-          rating
+          displayName
           skills
           languages
-          about
+          rating
+          experience
         }
       }
     }
   }
 `;
-
 export const GET_CATEGORIES = gql`
   query getCategories {
     getCategories {
@@ -169,11 +198,7 @@ export const GET_CATEGORY = gql`
         slug
         image
         description
-        price
-
-        astrologerMappings {
-          price
-        }
+        price      
       }
     }
   }
@@ -189,7 +214,17 @@ export const CREATE_SERVICE_BOOKING = gql`
     }
   }
 `;
-
+export const CREATE_HEALING_ENQUIRY = gql`
+  mutation CreateHealingEnquiry($input: CreateHealingEnquiryInput!) {
+    createHealingEnquiry(input: $input) {
+      id
+      name
+      phone
+      tag
+      createdAt
+    }
+  }
+`;
 export const GET_ASTROLOGERS_USER = gql`
   query GetAstrologerListForUser($searchInput: AstrologerSearchInput) {
     getAstrologerListForUser(searchInput: $searchInput) {

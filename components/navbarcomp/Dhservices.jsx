@@ -5,9 +5,11 @@ import Link from "next/link";
 import Searchtop from "../Smcompo/Searchtop";
 import { useLanguage } from "@/app/context/LangContext";
 import useScrollZoom from "@/Hooks/scrollZoom";
-import { useState } from "react";
 import { useQuery } from "@apollo/client/react";
 import { GET_CATEGORIES, GET_SERVICES } from "@/app/graphql/gqlQuery";
+import { useEffect, useState } from "react";
+import HealingGuidanceModal from "./HealingGuidanceModal";
+import Forminp from "../Homepagecomp/Consultations/Concompo/Forminp";
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL;
 
 const ServiceCardSkeleton = () => {
@@ -27,6 +29,43 @@ const ServiceCardSkeleton = () => {
 export default function Dhservices() {
   const { messages: t } = useLanguage();
   const [search, setSearch] = useState("");
+  const [showHealingModal, setShowHealingModal] = useState(false);
+  const [showEnquiryForm, setShowEnquiryForm] = useState(false);
+  const [formDat, setformDat] = useState({
+    name: "",
+    dob: "",
+
+    num: "",
+    gender: "",
+  });
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setShowHealingModal(true);
+    }, 10000);
+
+    return () => clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!showHealingModal && !showEnquiryForm) return;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [showHealingModal, showEnquiryForm]);
+
+  const handleHealingModalClose = () => {
+    setShowHealingModal(false);
+  };
+
+  const handleHealingContinue = () => {
+    setShowHealingModal(false);
+
+    // TODO: Connect free enquiry flow here
+  };
 
   const {
     data: servicesData,
@@ -41,13 +80,13 @@ export default function Dhservices() {
     error: categoriesError,
     refetch: refetchCategories,
   } = useQuery(GET_CATEGORIES);
+  const categories = (categoriesData?.getCategories || []).filter(
+    (category) => category.isActive !== false,
+  );
 
-  const categories = categoriesData?.getCategories || [];
-
-  const nullCategoryServices =
-    servicesData?.getServices?.filter(
-      (service) => service.category === null
-    ) || [];
+  const nullCategoryServices = (servicesData?.getServices || []).filter(
+    (service) => service.category === null && service.isActive === true,
+  );
 
   const cards = [
     ...categories.map((cat) => ({
@@ -66,9 +105,7 @@ export default function Dhservices() {
       href: service.slug,
       type: "service",
     })),
-  ].filter((item) =>
-    item.name.toLowerCase().includes(search.toLowerCase())
-  );
+  ].filter((item) => item.name.toLowerCase().includes(search.toLowerCase()));
 
   useScrollZoom(".head-wrap");
 
@@ -104,8 +141,8 @@ export default function Dhservices() {
           </h2>
 
           <p className="mt-2 text-sm leading-6 text-gray-500">
-            Something went wrong while loading our astrology services.
-            Please try again in a moment.
+            Something went wrong while loading our astrology services. Please
+            try again in a moment.
           </p>
 
           <button
@@ -143,8 +180,8 @@ export default function Dhservices() {
           </h2>
 
           <p className="relative mt-3 max-w-lg text-xs leading-6 text-gray-500 sm:text-base">
-            We are preparing some wonderful astrology and healing services
-            for you. Stay tuned — your journey towards deeper guidance and
+            We are preparing some wonderful astrology and healing services for
+            you. Stay tuned — your journey towards deeper guidance and
             self-discovery is about to begin.
           </p>
 
@@ -155,73 +192,99 @@ export default function Dhservices() {
   }
 
   return (
-    <section
-      aria-label="Healing Services List"
-      className="relative flex w-full flex-col items-center self-center p-2 sm:p-5"
-    >
-      <Searchtop
-        searchValue={search}
-        onSearchChange={(e) => setSearch(e.target.value)}
+    <>
+      {/* Healing Guidance Modal */}
+      <HealingGuidanceModal
+        isOpen={showHealingModal}
+        onClose={handleHealingModalClose}
+        onContinue={handleHealingContinue}
       />
 
-      {cards.length === 0 && search ? (
-        <div className="flex min-h-[300px] w-full flex-col items-center justify-center text-center">
-          <div className="mb-4 text-5xl">🔍</div>
-
-          <h2 className="text-xl font-bold text-gray-800">
-            No Services Found
-          </h2>
-
-          <p className="mt-2 text-sm text-gray-500">
-            We couldn't find any service matching "{search}".
-          </p>
+      {/* Free Enquiry Form Modal */}
+      {showEnquiryForm && (
+        <div
+          className="fixed inset-0 z-[100000] flex items-center justify-center overflow-y-auto bg-black/60 p-3 backdrop-blur-md sm:p-6"
+          onClick={handleEnquiryClose}
+        >
+          <div
+            className="relative my-auto w-full max-w-4xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <Forminp
+              mode="enquiry"
+              formDat={formDat}
+              setformDat={setformDat}
+              onClose={handleEnquiryClose}
+            />
+          </div>
         </div>
-      ) : (
-        <div className="healing-card-main grid w-full grid-cols-2 gap-5 py-5 sm:grid-cols-3 lg:grid-cols-4 xl:w-[90%] xl:p-5">
-          {cards.map((item) => (
-            <div
-              key={`${item.type}-${item.id}`}
-              className="element-item head-wrap cat-Service overflow-hidden rounded-4xl bg-[#892be226] text-center shadow-xl"
-            >
-              <div className="block">
-                <div className="relative h-35 w-full overflow-hidden sm:h-50">
-                  <Image
-                    src={
-                      `${BASE_URL}${item.image}` ||
-                      "/placeholder.webp"
-                    }
-                    alt={item.name}
-                    width={300}
-                    height={160}
-                    className="h-full w-full object-cover"
-                    style={{
-                      WebkitMaskImage:
-                        "linear-gradient(to bottom, black 90%, transparent 100%)",
-                      maskImage:
-                        "linear-gradient(to bottom, black 90%, transparent 100%)",
-                    }}
-                  />
-                </div>
+      )}
 
-                <div className="p-1 sm:p-2">
-                  <h3 className="mb-1 text-base font-bold text-[#8a2be2] sm:text-lg">
-                    {item.name}
-                  </h3>
+      <section
+        aria-label="Healing Services List"
+        className="relative flex w-full flex-col items-center self-center p-2 sm:p-5"
+      >
+        <Searchtop
+          searchValue={search}
+          onSearchChange={(e) => setSearch(e.target.value)}
+        />
 
-                  <div className="mt-1 mb-1 flex w-full flex-col items-center justify-around gap-2 sm:gap-3 lg:flex-row">
-                    <Link
-                      href={item.href}
-                      className="w-[60%] rounded-full bg-[#8a2be2] px-2 py-1 text-xs text-white transition hover:bg-[#7325c0] sm:w-[60%] sm:px-4 sm:py-1.5 sm:text-base"
-                    >
-                      {t?.healing?.exp || "Explore Now"}
-                    </Link>
+        {cards.length === 0 && search ? (
+          <div className="flex min-h-[300px] w-full flex-col items-center justify-center text-center">
+            <div className="mb-4 text-5xl">🔍</div>
+
+            <h2 className="text-xl font-bold text-gray-800">
+              No Services Found
+            </h2>
+
+            <p className="mt-2 text-sm text-gray-500">
+              We couldn't find any service matching "{search}".
+            </p>
+          </div>
+        ) : (
+          <div className="healing-card-main grid w-full grid-cols-2 gap-5 py-5 sm:grid-cols-3 lg:grid-cols-4 xl:w-[90%] xl:p-5">
+            {cards.map((item) => (
+              <div
+                key={`${item.type}-${item.id}`}
+                className="element-item head-wrap cat-Service overflow-hidden rounded-4xl bg-[#892be226] text-center shadow-xl"
+              >
+                <div className="block">
+                  <div className="relative h-35 w-full overflow-hidden sm:h-50">
+                    <Image
+                      src={`${BASE_URL}${item.image}` || "/placeholder.webp"}
+                      alt={item.name}
+                      width={300}
+                      height={160}
+                      className="h-full w-full object-cover"
+                      style={{
+                        WebkitMaskImage:
+                          "linear-gradient(to bottom, black 90%, transparent 100%)",
+                        maskImage:
+                          "linear-gradient(to bottom, black 90%, transparent 100%)",
+                      }}
+                    />
+                  </div>
+
+                  <div className="p-1 sm:p-2">
+                    <h3 className="mb-1 text-base font-bold text-[#8a2be2] sm:text-lg">
+                      {item.name}
+                    </h3>
+
+                    <div className="mt-1 mb-1 flex w-full flex-col items-center justify-around gap-2 sm:gap-3 lg:flex-row">
+                      <Link
+                        href={item.href}
+                        className="w-[60%] rounded-full bg-[#8a2be2] px-2 py-1 text-xs text-white transition hover:bg-[#7325c0] sm:w-[60%] sm:px-4 sm:py-1.5 sm:text-base"
+                      >
+                        {t?.healing?.exp || "Explore Now"}
+                      </Link>
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </section>
+            ))}
+          </div>
+        )}
+      </section>
+    </>
   );
 }
