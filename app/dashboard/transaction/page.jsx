@@ -258,13 +258,18 @@ export default function UserWalletTransactions() {
                   <div className="flex px-2 flex-col justify-between gap-2 sm:gap-4 md:flex-row">
                     {/* LEFT */}
                     <div>
+
                       <h2 className="text-xs sm:text-base font-semibold">
-                        {item?.description === "Recharge successful"
-                          ? "Wallet Recharge"
-                          : item?.astrologerName?.trim()
-                            ? item.astrologerName
-                            : "Admin Transaction"}
-                      </h2>
+  {item?.description === "Recharge successful"
+    ? "Wallet Recharge"
+    : item?.description?.toLowerCase().includes("cashback")
+      ? "Cashback"
+      : item?.description?.toLowerCase().includes("discount")
+        ? "Discount"
+        : item?.astrologerName?.trim()
+          ? item.astrologerName
+          : ""}
+</h2>
                       <p className="mt-1 text-[10px] sm:text-sm text-gray-500">
                         {item?.sessionId
                           ? `Session ID: ${item.sessionId.slice(0, 8)}`

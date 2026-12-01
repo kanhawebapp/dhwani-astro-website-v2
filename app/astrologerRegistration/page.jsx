@@ -229,7 +229,7 @@ export default function AstrologerRegistration() {
               "Kannada",
               "Sanskrit",
               "Bangla",
-              "Others",
+              "Marathi",
             ]}
             handleCheckbox={handleCheckbox}
             error={errors.languages}
