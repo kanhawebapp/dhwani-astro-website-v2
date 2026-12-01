@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState } from "react";
@@ -17,15 +16,16 @@ export default function Forminp({
   pagedata,
   mode = "booking",
   onBookingCreated,
+  userId,
 }) {
   const [errors, setErrors] = useState({});
 
   const [createBooking, { loading: bookingLoading }] = useMutation(
-    CREATE_SERVICE_BOOKING
+    CREATE_SERVICE_BOOKING,
   );
 
   const [createEnquiry, { loading: enquiryLoading }] = useMutation(
-    CREATE_HEALING_ENQUIRY
+    CREATE_HEALING_ENQUIRY,
   );
 
   const loading = mode === "enquiry" ? enquiryLoading : bookingLoading;
@@ -39,7 +39,6 @@ export default function Forminp({
     txt: formDat?.txt || "",
   };
 
-  // HANDLE INPUT CHANGE
   const handleChange = (e) => {
     const { name, value } = e.target;
 
@@ -54,7 +53,6 @@ export default function Forminp({
     }));
   };
 
-  // VALIDATE FORM
   const validateForm = () => {
     const newErrors = {};
 
@@ -79,19 +77,17 @@ export default function Forminp({
     if (!fields.gender) {
       newErrors.gender = "Please select your gender";
     }
+    if (!fields.txt.trim()) {
+      newErrors.txt = "Please describe your concern";
+    } else if (fields.txt.trim().length < 10) {
+      newErrors.txt = "Please enter at least 10 characters";
+    } else if (fields.txt.trim().length > 1000) {
+      newErrors.txt = "Maximum 1000 characters allowed";
+    }
 
-    // Booking-only validation
     if (mode === "booking") {
       if (!fields.pob.trim()) {
         newErrors.pob = "Place of birth is required";
-      }
-
-      if (!fields.txt.trim()) {
-        newErrors.txt = "Please describe your concern";
-      } else if (fields.txt.trim().length < 10) {
-        newErrors.txt = "Please enter at least 10 characters";
-      } else if (fields.txt.trim().length > 1000) {
-        newErrors.txt = "Maximum 1000 characters allowed";
       }
     }
 
@@ -100,92 +96,88 @@ export default function Forminp({
     return Object.keys(newErrors).length === 0;
   };
 
-  // SUBMIT FORM
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+const handleSubmit = async (e) => {
+  e.preventDefault();
 
-    if (loading) return;
+  if (loading) return;
 
-    if (!validateForm()) {
-      toast.error("Please correct the highlighted fields");
-      return;
-    }
+  if (!validateForm()) {
+    toast.error("Please correct the highlighted fields");
+    return;
+  }
 
-    try {
-      // ==========================================
-      // FREE ENQUIRY FLOW
-      // ==========================================
-      if (mode === "enquiry") {
-        const { data } = await createEnquiry({
-          variables: {
-            input: {
-              name: fields.name.trim(),
-              phone: fields.num.trim(),
-              dob: fields.dob,
-              gender: fields.gender,
-              tag: "ENQUIRY",
-            },
-          },
-        });
-
-        const enquiry = data?.createHealingEnquiry;
-
-        if (!enquiry?.id) {
-          throw new Error("Unable to submit your enquiry");
-        }
-
-        toast.success("Your free guidance enquiry has been submitted!");
-
-        onClose?.();
-
-        return;
-      }
-
-      // ==========================================
-      // PAID BOOKING FLOW
-      // ==========================================
-
-      if (!pagedata?.id) {
-        toast.error("Service information is missing");
-        return;
-      }
-
-      const { data } = await createBooking({
+  try {
+    // FREE ENQUIRY
+    if (mode === "enquiry") {
+      const { data } = await createEnquiry({
         variables: {
           input: {
-            serviceId: pagedata.id,
             name: fields.name.trim(),
             phone: fields.num.trim(),
             dob: fields.dob,
-            pob: fields.pob.trim(),
             gender: fields.gender,
             concern: fields.txt.trim(),
+            tag: "ENQUIRY",
           },
         },
       });
 
-      const booking = data?.createServiceBooking;
+      const enquiry = data?.createHealingEnquiry;
 
-      if (!booking?.id) {
-        throw new Error("Unable to save your details");
+      if (!enquiry?.id) {
+        throw new Error("Unable to submit your enquiry");
       }
 
-      toast.success("Your details have been submitted successfully!");
-
-      // Notify parent component.
-      // Heal.jsx will close booking modal and open Selectastro.
-      onBookingCreated?.(booking.id);
-
-    } catch (error) {
-      console.error("Form submission error:", error);
-
-      toast.error(
-        error?.graphQLErrors?.[0]?.message ||
-          error?.message ||
-          "Something went wrong. Please try again."
-      );
+      toast.success("Your free guidance enquiry has been submitted!");
+      onClose?.();
+      return;
     }
-  };
+
+    // SERVICE BOOKING
+    if (!pagedata?.id) {
+      toast.error("Service information is missing");
+      return;
+    }
+
+    if (!userId) {
+      toast.error("User ID is missing. Please login again.");
+      return;
+    }
+const { data } = await createBooking({
+  variables: {
+    input: {
+      serviceId: pagedata.id,
+      userId,
+      name: formDat.name,
+      phone: formDat.num,
+      dob: formDat.dob,
+      pob: formDat.pob,
+      gender: formDat.gender,
+      concern: formDat.txt,
+    },
+  },
+});
+
+    const booking = data?.createServiceBooking;
+
+    if (!booking?.id) {
+      throw new Error("Unable to save your details");
+    }
+
+    toast.success("Your details have been submitted successfully!");
+
+    onBookingCreated?.(booking.id);
+
+  } catch (error) {
+    console.error("Form submission error:", error);
+
+    toast.error(
+      error?.graphQLErrors?.[0]?.message ||
+        error?.message ||
+        "Something went wrong. Please try again.",
+    );
+  }
+};
 
   const inputClass =
     "w-full rounded-xl border border-purple-100 bg-white/60 px-4 py-3 text-sm text-gray-800 outline-none transition-all placeholder:text-gray-400 focus:border-purple-500 focus:bg-white/90 focus:ring-2 focus:ring-purple-200";
@@ -199,15 +191,11 @@ export default function Forminp({
 
   return (
     <div className="relative mx-auto w-full max-w-4xl overflow-hidden rounded-3xl border border-white/70 bg-white/90 p-5 shadow-2xl shadow-purple-900/10 backdrop-blur-2xl sm:p-8">
-
-      {/* BACKGROUND EFFECTS */}
       <div className="pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full bg-purple-300/30 blur-[90px]" />
 
       <div className="pointer-events-none absolute -bottom-24 -left-20 h-64 w-64 rounded-full bg-amber-200/30 blur-[90px]" />
 
       <div className="relative z-10">
-
-        {/* HEADER */}
         <div className="mb-6 flex items-start justify-between border-b border-purple-100 pb-5">
           <div>
             <div className="mb-2 flex items-center gap-2">
@@ -235,11 +223,8 @@ export default function Forminp({
           )}
         </div>
 
-        {/* FORM */}
         <form onSubmit={handleSubmit} noValidate>
           <div className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
-
-            {/* NAME */}
             <div>
               <label className={labelClass}>
                 Full Name <span className="text-red-500">*</span>
@@ -260,7 +245,6 @@ export default function Forminp({
               {renderError("name")}
             </div>
 
-            {/* DOB */}
             <div>
               <label className={labelClass}>
                 Date of Birth <span className="text-red-500">*</span>
@@ -280,7 +264,6 @@ export default function Forminp({
               {renderError("dob")}
             </div>
 
-            {/* POB - BOOKING ONLY */}
             {mode === "booking" && (
               <div>
                 <label className={labelClass}>
@@ -303,7 +286,6 @@ export default function Forminp({
               </div>
             )}
 
-            {/* PHONE */}
             <div>
               <label className={labelClass}>
                 Mobile Number <span className="text-red-500">*</span>
@@ -337,7 +319,6 @@ export default function Forminp({
               {renderError("num")}
             </div>
 
-            {/* GENDER */}
             <div className="sm:col-span-2">
               <label className={labelClass}>
                 Gender <span className="text-red-500">*</span>
@@ -370,37 +351,33 @@ export default function Forminp({
               {renderError("gender")}
             </div>
 
-            {/* CONCERN - BOOKING ONLY */}
-            {mode === "booking" && (
-              <div className="sm:col-span-2">
-                <label className={labelClass}>
-                  Your Concern <span className="text-red-500">*</span>
-                </label>
+            <div className="sm:col-span-2">
+              <label className={labelClass}>
+                Your Concern <span className="text-red-500">*</span>
+              </label>
 
-                <textarea
-                  name="txt"
-                  value={fields.txt}
-                  onChange={handleChange}
-                  rows={4}
-                  maxLength={1000}
-                  placeholder="Please describe what you would like guidance on..."
-                  className={`${inputClass} resize-none ${
-                    errors.txt ? "border-red-400" : ""
-                  }`}
-                />
+              <textarea
+                name="txt"
+                value={fields.txt}
+                onChange={handleChange}
+                rows={4}
+                maxLength={1000}
+                placeholder="Please describe what you would like guidance on..."
+                className={`${inputClass} resize-none ${
+                  errors.txt ? "border-red-400" : ""
+                }`}
+              />
 
-                <div className="mt-1 flex justify-between">
-                  {renderError("txt")}
+              <div className="mt-1 flex justify-between">
+                {renderError("txt")}
 
-                  <span className="ml-auto text-xs text-gray-400">
-                    {fields.txt.length}/1000
-                  </span>
-                </div>
+                <span className="ml-auto text-xs text-gray-400">
+                  {fields.txt.length}/1000
+                </span>
               </div>
-            )}
+            </div>
           </div>
 
-          {/* SUBMIT BUTTON */}
           <div className="mt-8">
             <button
               type="submit"

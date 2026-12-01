@@ -1,22 +1,20 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
-import { useQuery } from "@apollo/client/react";
+import { useMutation, useQuery } from "@apollo/client/react";
 import { useRouter } from "next/navigation";
 
-import { GET_SERVICE } from "@/app/graphql/gqlQuery";
+import { GET_SERVICE, UPDATE_BOOKING_ASTROLOGER } from "@/app/graphql/gqlQuery";
 import Healdetail from "./Healdetail";
 import Image from "next/image";
 import CustomButton from "@/components/Custom/CustomButton";
 import Forminp from "@/components/Homepagecomp/Consultations/Concompo/Forminp";
 import HealingGuidanceModal from "@/components/navbarcomp/HealingGuidanceModal";
 import Selectastro from "../Selectastro";
+import toast from "react-hot-toast";
+import { useAuth } from "@/app/context/authContext";
 
-
-
-const BASE_URL =
-  process.env.NEXT_PUBLIC_BASE_URL || "https://dhwaniastro.com";
+const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL || "https://dhwaniastro.com";
 
 const INITIAL_FORM_DATA = {
   name: "",
@@ -31,7 +29,9 @@ const INITIAL_FORM_DATA = {
 
 const Heal = ({ categorySlug, serviceSlug }) => {
   const router = useRouter();
+const { user, authLoading } = useAuth();
 
+const userId = user?.id;
   const [showBookingModal, setShowBookingModal] = useState(false);
   const [showAstrologerModal, setShowAstrologerModal] = useState(false);
   const [createdBookingId, setCreatedBookingId] = useState(null);
@@ -125,36 +125,74 @@ const Heal = ({ categorySlug, serviceSlug }) => {
     setShowBookingModal(false);
   };
 
-  // Called after successful booking creation in Forminp
-  const handleBookingCreated = (bookingId) => {
-    if (!bookingId) {
-      console.error("Booking ID is missing");
+  const handleBookingCreated = (newBookingId) => {
+    console.log("Booking created:", newBookingId);
+
+    if (!newBookingId) {
+      toast.error("Unable to create booking. Please try again.");
       return;
     }
 
-    setCreatedBookingId(bookingId);
+    setCreatedBookingId(newBookingId);
 
-    // Close booking form and open astrologer selection
     setShowBookingModal(false);
     setShowAstrologerModal(true);
   };
 
-  // Astrologer selection
-  const handleAstrologerSelect = (mapping) => {
-    console.log("Selected astrologer:", mapping);
+  const [updateBookingAstrologer, { loading: updatingAstrologer }] =
+    useMutation(UPDATE_BOOKING_ASTROLOGER);
 
+  const handleAstrologerSelect = async (mapping) => {
+    console.log("Selected mapping:", mapping);
+    console.log("Created booking ID:", createdBookingId);
+
+    const astrologerId = mapping?.astrologer?.id;
+
+    // Validate booking ID
     if (!createdBookingId) {
-      console.error("Booking ID is missing");
+      toast.error("Booking ID is missing.");
       return;
     }
 
-    // Continue to payment
-    router.push(
-      `/buy-services/payment-options/${createdBookingId}`
-    );
+    // Validate astrologer ID
+    if (!astrologerId) {
+      toast.error("Astrologer information is missing.");
+      return;
+    }
+
+    try {
+      const { data } = await updateBookingAstrologer({
+        variables: {
+          bookingId: createdBookingId,
+          astrologerId: astrologerId,
+        },
+      });
+
+      const updatedBooking = data?.updateBookingAstrologer;
+
+      if (!updatedBooking?.id) {
+        toast.error("Unable to assign astrologer.");
+        return;
+      }
+
+      toast.success("Astrologer assigned successfully!");
+
+      // Close astrologer selection modal
+      setShowAstrologerModal(false);
+
+      // Navigate to payment using the original booking ID
+      router.push(`/buy-services/payment-options/${createdBookingId}`);
+    } catch (err) {
+      console.error("Update astrologer error:", err);
+
+      toast.error(
+        err?.graphQLErrors?.[0]?.message ||
+          err?.message ||
+          "Unable to select astrologer. Please try again.",
+      );
+    }
   };
 
-  // Loading
   if (loading) {
     return (
       <div className="flex min-h-[300px] items-center justify-center">
@@ -163,7 +201,6 @@ const Heal = ({ categorySlug, serviceSlug }) => {
     );
   }
 
-  // Error
   if (error) {
     return (
       <div
@@ -224,6 +261,8 @@ const Heal = ({ categorySlug, serviceSlug }) => {
                 formDat={formDat}
                 setformDat={setformDat}
                 onClose={handleEnquiryClose}
+                pagedata={service}
+                onBookingCreated={handleBookingCreated}
               />
             </div>
           </div>
@@ -235,7 +274,7 @@ const Heal = ({ categorySlug, serviceSlug }) => {
             <Image
               className="h-73 w-full rounded-2xl bg-center object-cover"
               src={serviceImage}
-              alt={`${serviceName} - Dhwani Astro`}
+              alt="service image"
               width={800}
               height={500}
               priority
@@ -245,11 +284,7 @@ const Heal = ({ categorySlug, serviceSlug }) => {
 
           {/* BASIC DETAILS */}
           <div className="flex w-full flex-col justify-center px-4 py-5 sm:px-8 md:w-1/2">
-            <Healdetail
-              sp={startingPrice}
-              data={service}
-              quantity={quantity}
-            />
+            <Healdetail sp={startingPrice} data={service} quantity={quantity} />
 
             {/* Quantity Counter + Book Now */}
             <div className="mt-5 flex flex-wrap items-center justify-center gap-4">
@@ -257,9 +292,7 @@ const Heal = ({ categorySlug, serviceSlug }) => {
               <div className="flex items-center gap-3 rounded-full border border-purple-200 bg-purple-50 px-3 py-2 shadow-sm">
                 <button
                   type="button"
-                  onClick={() =>
-                    setQuantity((prev) => Math.max(1, prev - 1))
-                  }
+                  onClick={() => setQuantity((prev) => Math.max(1, prev - 1))}
                   disabled={quantity <= 1}
                   aria-label="Decrease quantity"
                   className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-lg font-bold text-purple-700 shadow transition hover:bg-purple-100 disabled:cursor-not-allowed disabled:opacity-40"
@@ -322,8 +355,7 @@ const Heal = ({ categorySlug, serviceSlug }) => {
           )}
 
           {/* HIGHLIGHTS & BENEFITS */}
-          {(service.highlights?.length > 0 ||
-            service.benefits?.length > 0) && (
+          {(service.highlights?.length > 0 || service.benefits?.length > 0) && (
             <section className="rounded-2xl border border-purple-100 bg-white p-5 shadow-md sm:p-7">
               <h2 className="mb-4 text-xl font-bold text-purple-700">
                 Service Highlights & Key Benefits
@@ -336,9 +368,7 @@ const Heal = ({ categorySlug, serviceSlug }) => {
                     className="flex items-start gap-3 rounded-xl bg-purple-50 p-3"
                   >
                     <span className="text-purple-600">✦</span>
-                    <p className="text-sm text-gray-700">
-                      {highlight}
-                    </p>
+                    <p className="text-sm text-gray-700">{highlight}</p>
                   </div>
                 ))}
 
@@ -424,10 +454,7 @@ const Heal = ({ categorySlug, serviceSlug }) => {
 
               <div className="grid gap-4 sm:grid-cols-2">
                 {service.testimonials.map((testimonial, index) => (
-                  <div
-                    key={index}
-                    className="rounded-xl bg-purple-50 p-5"
-                  >
+                  <div key={index} className="rounded-xl bg-purple-50 p-5">
                     <p className="text-lg text-purple-500">“</p>
 
                     <p className="text-sm leading-6 text-gray-700">
@@ -447,41 +474,43 @@ const Heal = ({ categorySlug, serviceSlug }) => {
         </div>
       </main>
 
-      {/* BOOKING FORM MODAL */}
-      {showBookingModal && (
-        <div
-          className="fixed inset-0 z-[9999] flex items-center justify-center overflow-y-auto bg-[#160d25]/60 px-3 py-5 backdrop-blur-md sm:px-5"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) {
-              handleCloseBooking();
-            }
-          }}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Book astrology service"
-        >
-          <div className="relative my-auto w-full max-w-4xl">
-            <div className="relative max-h-[92vh] overflow-y-auto rounded-3xl shadow-2xl">
-              <Forminp
-                mode="booking"
-                formDat={formDat}
-                setformDat={setformDat}
-                pagedata={service}
-                onClose={handleCloseBooking}
-                onBookingCreated={handleBookingCreated}
-              />
-            </div>
-          </div>
-        </div>
-      )}
+   {/* BOOKING FORM MODAL */}
+{showBookingModal && (
+  <div
+    className="fixed inset-0 z-[9999] flex items-center justify-center overflow-y-auto bg-[#160d25]/60 px-3 py-5 backdrop-blur-md sm:px-5"
+    onMouseDown={(e) => {
+      if (e.target === e.currentTarget) {
+        handleCloseBooking();
+      }
+    }}
+    role="dialog"
+    aria-modal="true"
+    aria-label="Book astrology service"
+  >
+    <div className="relative my-auto w-full max-w-4xl">
+      <div className="relative max-h-[92vh] overflow-y-auto rounded-3xl shadow-2xl">
+       <Forminp
+    userId={userId}
+    mode="booking"
+    formDat={formDat}
+    setformDat={setformDat}
+    pagedata={service}
+    onClose={handleCloseBooking}
+    onBookingCreated={handleBookingCreated}
+  />
+      </div>
+    </div>
+  </div>
+)}
 
-      {/* ASTROLOGER SELECTION MODAL */}
-      <Selectastro
-        open={showAstrologerModal}
-        astrologers={service?.astrologerMappings || []}
-        onClose={() => setShowAstrologerModal(false)}
-        onSelect={handleAstrologerSelect}
-      />
+  {/* ASTROLOGER SELECTION MODAL */}
+<Selectastro
+  open={showAstrologerModal}
+  bookingId={createdBookingId}
+  astrologers={service?.astrologerMappings || []}
+  onClose={() => setShowAstrologerModal(false)}
+  onSelect={handleAstrologerSelect}
+/>
     </>
   );
 };
