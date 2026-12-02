@@ -1,3 +1,4 @@
+
 "use client";
 
 import { gql } from "@apollo/client";
@@ -13,13 +14,23 @@ const REQUEST_OTP = gql`
 `;
 
 const AUTHWITH_OTP = gql`
-  mutation AuthWithOtp($countryCode: String!, $mobile: String!, $otp: String!,$source: String!, $playerId: String) {
+  mutation AuthWithOtp(
+    $countryCode: String!
+    $mobile: String!
+    $otp: String!
+    $source: String!
+    $playerId: String
+    $andriodVersion: String
+    $deviceName: String
+  ) {
     authWithOtp(
       countryCode: $countryCode
       mobile: $mobile
       otp: $otp
       source: $source
-      playerId:  $playerId
+      playerId: $playerId
+      andriodVersion: $andriodVersion
+      deviceName: $deviceName
     ) {
       accessToken
       refreshToken
@@ -27,15 +38,16 @@ const AUTHWITH_OTP = gql`
       user {
         id
         name
+        andriodVersion
+        deviceName
       }
     }
   }
 `;
 
 export const useOTP = () => {
-  const [step, setStep] = useState("PHONE"); 
+  const [step, setStep] = useState("PHONE");
   const [otp, setOtp] = useState(["", "", "", ""]);
-  // const [countryCode, setCountryCode] = useState("+91");
   const [timer, setTimer] = useState(0);
 
   const timerRef = useRef(null);
@@ -62,25 +74,21 @@ export const useOTP = () => {
   };
 
   const sendOtp = async (countryCode, mobile) => {
-  try {
+    try {
+      const res = await requestOtp({
+        variables: { countryCode, mobile },
+      });
 
-    const res = await requestOtp({
-      variables: { countryCode, mobile },
-    });
-
-
-    if (res.data.requestOtp.message === "OTP sent successfully") {
-
-      setStep("OTP");
-      startTimer(60);
-
-    } else {
-      alert("Failed to send OTP");
+      if (res.data.requestOtp.message === "OTP sent successfully") {
+        setStep("OTP");
+        startTimer(60);
+      } else {
+        alert("Failed to send OTP");
+      }
+    } catch (err) {
+      console.error("OTP Error:", err);
     }
-  } catch (err) {
-    console.error("OTP Error:", err);
-  }
-};
+  };
 
   const confirmOtp = async (countryCode, mobile) => {
     const otpValue = otp.join("");
@@ -90,7 +98,15 @@ export const useOTP = () => {
     }
 
     const res = await verifyOtp({
-      variables: { countryCode, mobile, otp: otpValue, source: "WEB" ,playerId:""},
+      variables: {
+        countryCode,
+        mobile,
+        otp: otpValue,
+        source: "WEB",
+        playerId: "",
+        andriodVersion: "",
+        deviceName: "",
+      },
     });
 
     clearInterval(timerRef.current);
@@ -108,7 +124,6 @@ export const useOTP = () => {
     setStep("PHONE");
   };
 
-  // Safety cleanup
   useEffect(() => {
     return () => clearInterval(timerRef.current);
   }, []);
