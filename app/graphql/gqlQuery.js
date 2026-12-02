@@ -103,7 +103,6 @@ export const GET_SERVICES = gql`
         name
         slug
       }
-     
     }
   }
 `;
@@ -198,7 +197,7 @@ export const GET_CATEGORY = gql`
         slug
         image
         description
-        price      
+        price
       }
     }
   }
@@ -247,7 +246,7 @@ export const GET_ASTROLOGERS_USER = gql`
         isCallActive
         isLiveActive
         tags
-
+        rank
         activeOffer {
           id
           offerName
@@ -319,7 +318,7 @@ export const GET_ASTROLOGERS_GUEST = gql`
         isChatActive
         isCallActive
         isLiveActive
-
+        rank
         activeOffer {
           id
           offerName
@@ -689,45 +688,43 @@ export const GET_ASTROLOGER_CATEGORIES = gql`
   }
 `;
 export const GET_SERVICES_BANK_PAYMENT_LOGS = gql`
-
-query GetServicesBankPaymentLogs(
-  $page: Int
-  $limit: Int
-  $serviceType: String
-  $startDate: String
-  $endDate: String
-) {
-  getServicesBankPaymentLogs(
-    page: $page
-    limit: $limit
-    serviceType: $serviceType
-    startDate: $startDate
-    endDate: $endDate
+  query GetServicesBankPaymentLogs(
+    $page: Int
+    $limit: Int
+    $serviceType: String
+    $startDate: String
+    $endDate: String
   ) {
-    success
-    message
-    data {
-      id
-      userId
-      serviceType
-      serviceId
-      bookingId
-      invoiceNo
-      taxableAmount
-      totalTax
-      createdAt
-      amount
-      serviceName
-    }
-    pagination {
-      totalRecords
-      totalPages
-      currentPage
-      limit
+    getServicesBankPaymentLogs(
+      page: $page
+      limit: $limit
+      serviceType: $serviceType
+      startDate: $startDate
+      endDate: $endDate
+    ) {
+      success
+      message
+      data {
+        id
+        userId
+        serviceType
+        serviceId
+        bookingId
+        invoiceNo
+        taxableAmount
+        totalTax
+        createdAt
+        amount
+        serviceName
+      }
+      pagination {
+        totalRecords
+        totalPages
+        currentPage
+        limit
+      }
     }
   }
-}
-
 `;
 export const GET_PAYMENT_INVOICE = gql`
   query GetPaymentInvoice($transactionId: ID!) {
@@ -782,8 +779,6 @@ export const GET_PAYMENT_INVOICE = gql`
     }
   }
 `;
-
-
 
 export const GET_SERVICES_INVOICE = gql`
   query GetServicesInvoice($transactionId: ID!) {
@@ -843,67 +838,67 @@ export const GET_SERVICES_INVOICE = gql`
   }
 `;
 export const GET_RECHARGE_INVOICE = gql`
-query GetRechargeInvoice($transactionId: ID!) {
-  getRechargeInvoice(transactionId: $transactionId) {
-    id
-    invoiceNo
-    transactionId
+  query GetRechargeInvoice($transactionId: ID!) {
+    getRechargeInvoice(transactionId: $transactionId) {
+      id
+      invoiceNo
+      transactionId
 
-    paymentOrderId
-    razorpayOrderId
-    razorpayPaymentId
+      paymentOrderId
+      razorpayOrderId
+      razorpayPaymentId
 
-    rechargePackId
-    rechargePackName
-    rechargePackDescription
-    coins
+      rechargePackId
+      rechargePackName
+      rechargePackDescription
+      coins
 
-    amount
-    taxableAmount
-    discount
+      amount
+      taxableAmount
+      discount
 
-    gstRate
-    sgstRate
-    cgstRate
-    igstRate
+      gstRate
+      sgstRate
+      cgstRate
+      igstRate
 
-    sgst
-    cgst
-    igst
-    totalTax
-    totalAmount
+      sgst
+      cgst
+      igst
+      totalTax
+      totalAmount
 
-    pgChargeRate
-    pgCharge
-    pgIgst
-    pgTotal
-    amountReceived
-    amountInWords
+      pgChargeRate
+      pgCharge
+      pgIgst
+      pgTotal
+      amountReceived
+      amountInWords
 
-    userName
-    city
-    state
-    country
-    placeOfSupply
-    pincode
-    recipientGSTIN
+      userName
+      city
+      state
+      country
+      placeOfSupply
+      pincode
+      recipientGSTIN
 
-    supplierGSTIN
-    supplierAddress
-    website
-    email
-    hsnSac
-    reverseCharge
-    panNumber
-    transactionHistoryUrl
+      supplierGSTIN
+      supplierAddress
+      website
+      email
+      hsnSac
+      reverseCharge
+      panNumber
+      transactionHistoryUrl
 
-    provider
-    status
-    platform
-    createdAt
+      provider
+      status
+      platform
+      createdAt
+    }
   }
-}
-`
+`;
 export const GET_RECHARGE_PAYMENT_LOGS = gql`
   query GetRechargePaymentLogs(
     $page: Int!
@@ -950,16 +945,8 @@ export const GET_LIVE_GIFTS = gql`
 `;
 
 export const SEND_LIVE_GIFT = gql`
-  mutation SendLiveGift(
-    $streamId: ID!
-    $giftId: ID!
-    $quantity: Int!
-  ) {
-    sendLiveGift(
-      streamId: $streamId
-      giftId: $giftId
-      quantity: $quantity
-    ) {
+  mutation SendLiveGift($streamId: ID!, $giftId: ID!, $quantity: Int!) {
+    sendLiveGift(streamId: $streamId, giftId: $giftId, quantity: $quantity) {
       success
       message
       giftId

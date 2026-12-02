@@ -99,10 +99,55 @@ function AstroCCard({ mode = "chat", data = [], loading }) {
     };
   };
 
+const sortedAstrologers = React.useMemo(() => {
+  if (!Array.isArray(data)) return [];
+
+  const getPriority = (astro) => {
+    const rank = Number(astro?.rank ?? 0);
+
+    const serviceActive =
+      mode === "chat" ? astro?.isChatActive : astro?.isCallActive;
+
+    // 1. Online + Ranked
+    if (astro?.isOnline && serviceActive && rank > 0) {
+      return 1;
+    }
+
+    // 2. Online + No Rank
+    if (astro?.isOnline && serviceActive && rank === 0) {
+      return 2;
+    }
+
+    // 3. Online + Unavailable
+    if (astro?.isOnline && !serviceActive) {
+      return 3;
+    }
+
+    // 4. Offline
+    return 4;
+  };
+
+  return [...data].sort((a, b) => {
+    const priorityA = getPriority(a);
+    const priorityB = getPriority(b);
+
+    if (priorityA !== priorityB) {
+      return priorityA - priorityB;
+    }
+
+    // Ranked astrologers: Rank 1, 2, 3...
+    if (priorityA === 1) {
+      return Number(a?.rank ?? 0) - Number(b?.rank ?? 0);
+    }
+
+    return 0;
+  });
+}, [data, mode]);
+
   return (
     <section className="relative flex flex-col items-center w-full p-2 sm:p-5">
       <section className="chatastro-cards-main items-center flex-wrap gap-2 sm:gap-5 grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 justify-around w-full lg:w-[95%]">
-        {data?.map((astro) => {
+     {sortedAstrologers.map((astro) => {
           const status = getAstroStatus(astro);
           return (
             <div key={astro?.id} className="overflow-hidden ">
@@ -176,29 +221,30 @@ function AstroCCard({ mode = "chat", data = [], loading }) {
                           <h5 className="text-white">{buttonLabel}</h5>
                         </CustomButton>
                       </div>
-                      {(() => {
-                        const status = getAstroStatus(astro);
-
-                        return (
-                          <div className="flex absolute top-1 right-2 items-center gap-1">
-                            <span
-                              className={`sm:w-2 sm:h-2 h-2 w-2  rounded-full ${status.color}`}
-                            />
-                            <span className="text-[9px] sm:text-[9px] text-black ">
-                              {status.status}
-                            </span>
-                          </div>
-                        );
-                      })()}
+                 
                     </div>
                     <div className="md:w-[70%] flex flex-col items-center justify-center md:p-1 rounded-lg astrologer-price-skill from-violet-200 to-purple-200">
-                      <div className="flex flex-col items-center md:gap-1.5 gap-1 astro-name-exp">
+                      <div className="flex flex-col items-center md:gap-0.5 gap-1 astro-name-exp">
                         <h2
                           onClick={() => astrologerprofile(astro?.id)}
                           className="text-sm sm:text-[17px] font-semibold cursor-pointer text-black sm:mt-1 sm:text-[18px]"
                         >
                           {astro?.displayName}
                         </h2>
+                             {(() => {
+                        const status = getAstroStatus(astro);
+
+                        return (
+                          <div className="flex  top-1 right-2 items-center gap-1">
+                            <span
+                              className={`sm:w-2 sm:h-2 h-2 w-2  rounded-full ${status.color}`}
+                            />
+                            <span className="text-[9px] sm:text-[11px] text-black ">
+                              {status.status}
+                            </span>
+                          </div>
+                        );
+                      })()}
 
                         <p className=" sm:w-57.5 w-35 text-center text-[11px] font- text-gray-700  break-all line-clamp-1">
                           {astro?.skills?.join(", ")}
@@ -235,7 +281,7 @@ function AstroCCard({ mode = "chat", data = [], loading }) {
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-center w-full gap-2 py-2 md:mt-3 astrologer-price-box">
+                      <div className="flex items-center justify-center w-full gap-2 py-2 md:mt-1 astrologer-price-box">
                         <AstrologerPrice mode={mode} astro={astro} />
                       </div>
                       <div className="sm:hidden space-x-4 flex items-center justify-center w-[80%]">
