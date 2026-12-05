@@ -249,7 +249,7 @@ function AstroCCard({ mode = "chat", data = [], loading }) {
                             </svg>
                           </p>
                           <p className="text-[10px] font-semibold text-gray-500 border border-purple-300 rounded-lg md:py-1 px-1 w-fit flex items-center gap-2">
-                             {(Number(astro?.totalSessions) || 0) + 425} + Orders
+                             {(Number(astro?.totalSessions) || 0) + 425} +
                             Orders
                           </p>
                         </div>
