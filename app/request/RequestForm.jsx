@@ -394,7 +394,7 @@ export default function RequestForm({ mode, astroId }) {
               <h1 className="text-xl smtext-2xl font-semibold">
                 Consultation Form
               </h1>
-              <div className="flex flex-wrap items-center justify-between sm:gap-15 gap-1 px-4 text-xs font-extralight">
+              <div className="flex flex-wrap items-center justify-around sm:gap-15 gap-1 px-4 text-xs font-extralight">
                 <span className="border text-[10px] sm:text-base border-purple-700 bg-black/20 shadow-2xl px-4 py-1 rounded-full">
                   ✨Answers in 2 minutes
                 </span>
@@ -416,7 +416,7 @@ export default function RequestForm({ mode, astroId }) {
                     {...field}
                     label="Name"
                     placeholder="Enter your name here"
-                    className="rounded-full text-sm border-gray-200 border bg-white focus:ring-purple-100  focus:ring-1 focus:outline-0 px-4 py-2"
+                    className="rounded-full text-sm border-gray-200 border bg-white focus:ring-purple-100  focus:ring-1 focus:outline-0 px-4 py-3"
                     error={errors.name?.message}
                     maxLength={150}
                     onChange={(e) => {

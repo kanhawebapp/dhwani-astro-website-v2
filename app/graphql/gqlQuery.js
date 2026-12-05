@@ -37,7 +37,7 @@ export const GET_ASTROLOGER_BY_ID = gql`
       languages
       skills
       problems
-
+      totalSessions
       isBusy
       isOnline
       isChatActive
@@ -245,6 +245,7 @@ export const GET_ASTROLOGERS_USER = gql`
         isChatActive
         isCallActive
         isLiveActive
+        totalSessions
         tags
         rank
         activeOffer {
@@ -318,6 +319,8 @@ export const GET_ASTROLOGERS_GUEST = gql`
         isChatActive
         isCallActive
         isLiveActive
+        totalSessions
+        tags
         rank
         activeOffer {
           id

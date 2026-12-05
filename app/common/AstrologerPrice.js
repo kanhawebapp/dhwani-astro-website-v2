@@ -22,12 +22,12 @@ function AstrologerPrice({ mode, astro }) {
 
   return (
     <>
-      <span className="flex items-center justify-center gap-3 text-sm font-semibold text-red-500 sm:text-lg">
-        {Number(currentPrice || 0) === 0 ? "Free" : `₹${currentPrice}`}
-      </span>
+      <div className="flex items-center justify-center gap-1 text-lg font-semibold text-red-500 sm:text-lg">
+        {Number(currentPrice || 0) === 0 ? "Free" : `₹${currentPrice}`} <small>/min</small>
+      </div>
 
-      <span className="text-sm font-semibold text-black line-through">
-        ₹{originalPrice}/min
+      <span className="text-sm font-semibold text-gray-600 line-through">
+        ₹{originalPrice}
       </span>
     </>
   );
