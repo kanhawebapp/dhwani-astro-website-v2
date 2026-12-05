@@ -128,7 +128,54 @@ export default function RootLayout({ children }) {
                     <GlobalChatPopup />
                   </SignInModalWrapper>
 
-                  <Toaster position="top-center" reverseOrder={false} />
+                 
+<Toaster
+  position="top-center"
+  reverseOrder={false}
+  containerStyle={{
+    top: "50%",
+    left: "50%",
+    transform: "translate(-50%, -50%)",
+    position: "fixed",
+    width: "auto",
+    maxWidth: "calc(100vw - 32px)",
+  }}
+  toastOptions={{
+    duration: 3500,
+    style: {
+      background: "#ffffff",
+      color: "#25213b",
+      padding: "18px 24px",
+      borderRadius: "18px",
+      border: "1px solid #e9ddff",
+      boxShadow: "0 12px 40px rgba(65, 40, 120, 0.18)",
+      fontSize: "14px",
+      fontWeight: "600",
+      minWidth: "280px",
+      maxWidth: "380px",
+      textAlign: "center",
+    },
+    success: {
+      iconTheme: {
+        primary: "#16a34a",
+        secondary: "#ffffff",
+      },
+      style: {
+        border: "1px solid #bbf7d0",
+      },
+    },
+    error: {
+      iconTheme: {
+        primary: "#dc2626",
+        secondary: "#ffffff",
+      },
+      style: {
+        border: "1px solid #fecaca",
+      },
+    },
+  }}
+/>
+
                 </SocketProvider>
 
                 <ScrollToTop />

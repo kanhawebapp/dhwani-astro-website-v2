@@ -200,18 +200,49 @@ const UserChat = ({
   const getintake = intakeRes?.getIntakeById;
 
   // ================= STATES =================
-  const WELCOME_MESSAGE = {
+const getCurrentTime = () =>
+  new Date().toLocaleTimeString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: true,
+  });
+
+const WELCOME_MESSAGES = [
+  {
     sender: "Astrologer",
     message:
-      "Hey there! Welcome back 😊 Our consultant is reviewing your chat...",
-    time: new Date().toLocaleTimeString("en-IN", {
-      timeZone: "Asia/Kolkata",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hour12: true,
-    }),
+      "🙏 Namaste! Dhwani Astro mein aapka hardik swagat hai. ",
+  },
+  {
+    sender: "Astrologer",
+    message:
+      "✨ Hamare astrologer aapki request review kar rahe hain aur jald hi aapse connect honge.",
+  },
+ 
+];
+
+useEffect(() => {
+  const timers = [];
+
+  WELCOME_MESSAGES.forEach((msg, index) => {
+    const timer = setTimeout(() => {
+      const welcomeMessage = {
+        ...msg,
+        time: getCurrentTime(),
+      };
+
+      setMessages((prev) => [...prev, welcomeMessage]);
+    }, index * 3000);
+
+    timers.push(timer);
+  });
+
+  return () => {
+    timers.forEach(clearTimeout);
   };
+}, []);
   const [message, setMessage] = useState("");
   const [messages, setMessages] = useState([]);
   //debugger;
@@ -1053,7 +1084,11 @@ const UserChat = ({
                 )}
 
                 {/* MESSAGE TEXT */}
-                {msg.message && <div>{msg.message}</div>}
+             {msg.message && (
+  <div className="whitespace-pre-wrap break-words">
+    {msg.message}
+  </div>
+)}
 
                 {msg.image && (
                   <div className="relative">

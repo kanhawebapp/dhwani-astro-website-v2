@@ -9,6 +9,7 @@ import { useContext } from "react";
 import { createRequestAndEmit } from "@/utils/createRequestAndEmit";
 import { gql } from "@apollo/client";
 import { useMutation, useQuery } from "@apollo/client/react";
+import toast from "react-hot-toast";
 
 const CREATE_INTAKE = gql`
   mutation CreateIntake($input: IntakeInput!) {
@@ -125,6 +126,8 @@ export default function RecentRequestPopup({
       router,
       userId,
     });
+
+    toast.success("Your Request has been sent to the Astrologer.")
 
     onClose();
   };
