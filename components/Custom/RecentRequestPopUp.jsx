@@ -127,7 +127,7 @@ export default function RecentRequestPopup({
       userId,
     });
 
-    toast.success("Your Request has been sent to the Astrologer.")
+    
 
     onClose();
   };

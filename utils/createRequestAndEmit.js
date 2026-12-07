@@ -20,7 +20,6 @@ export const createRequestAndEmit = async ({
         ? new Date(Number(profileData.birthDate)).toISOString().split("T")[0]
         : profileData.birthDate;
 
-
     const response = await createIntake({
       variables: {
         input: {
@@ -36,7 +35,7 @@ export const createRequestAndEmit = async ({
           latitude: Number(profileData.latitude),
           longitude: Number(profileData.longitude),
           requestType: mode === "call" ? "CALL" : "CHAT",
-          source:"WEB",
+          source: "WEB",
         },
       },
     });
@@ -63,7 +62,7 @@ export const createRequestAndEmit = async ({
       toast.error(message);
       return;
     }
-
+    toast.success("Your Request has been sent to the Astrologer.");
     let activeSocket = socket;
 
     if (!activeSocket?.connected) {
@@ -103,7 +102,7 @@ export const createRequestAndEmit = async ({
       pricingType,
 
       mode: mode === "call" ? "CALL" : "CHAT",
-      source:"WEB",
+      source: "WEB",
     };
 
     const eventName = mode === "call" ? "call_request" : "chat_request";
