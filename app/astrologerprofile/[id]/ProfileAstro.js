@@ -16,10 +16,12 @@ import { useRouter } from "next/navigation";
 import {
   GET_ASTROLOGER_BY_ID,
   GET_SIMILAR_ASTROLOGERS,
+  GET_ASTROLOGER_PROFILE
 } from "@/app/graphql/gqlQuery";
 import { useQuery, useMutation } from "@apollo/client/react";
-import { gql } from "@apollo/client";
+import { gql, NetworkStatus } from "@apollo/client";
 import RecentRequestPopup from "@/components/Custom/RecentRequestPopUp";
+import { useAuth } from "@/app/context/authContext";
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL;
 export const FOLLOW_ASTROLOGER = gql`
   mutation FollowAstrologer($astrologerId: ID!) {
@@ -101,19 +103,56 @@ export default function ProfileAstro({ astrologerId }) {
     };
   };
 
+
+
+    const { isLoggedIn, authLoading } = useAuth();
+
+  const selectedQuery = isLoggedIn
+    ? GET_ASTROLOGER_BY_ID
+    : GET_ASTROLOGER_PROFILE;
+
   const {
-    data: astrologerResponse,
-    loading: astrologerloading,
-    error,
-    refetch,
-  } = useQuery(GET_ASTROLOGER_BY_ID, {
-    variables: {
-      id,
-    },
-    skip: !id,
-    fetchPolicy: "network-only",
-    notifyOnNetworkStatusChange: true,
-  });
+  data: astrologerResponse,
+  loading,
+  error,
+  fetchMore,
+  refetch,
+  networkStatus,
+} = useQuery(selectedQuery, {
+  skip: authLoading || !astrologerId,
+  variables: {
+    id: astrologerId,
+  },
+  fetchPolicy: "network-only",
+  notifyOnNetworkStatusChange: true,
+});
+
+  // const {
+  //   data: astrologerResponse,
+  //   loading: astrologerloading,
+  //   error,
+  //   refetch,
+  // } = useQuery(GET_ASTROLOGER_BY_ID, {
+  //   variables: {
+  //     id,
+  //   },
+  //   skip: !id,
+  //   fetchPolicy: "network-only",
+  //   notifyOnNetworkStatusChange: true,
+  // });
+  // const {
+  //   data: astrologerProfile,
+  //   loading: astrologerProfileloading,
+  //   errors,
+  //   refetchs,
+  // } = useQuery(GET_ASTROLOGER_PROFILE, {
+  //   variables: {
+  //     id,
+  //   },
+  //   skip: !id,
+  //   fetchPolicy: "network-only",
+  //   notifyOnNetworkStatusChange: true,
+  // });
   const { data: similarData } = useQuery(GET_SIMILAR_ASTROLOGERS, {
     variables: {
       astrologerId: id,
@@ -155,7 +194,9 @@ export default function ProfileAstro({ astrologerId }) {
   const followersCount =
     followersCountData?.getAstrologerFollowersCount?.totalFollowers || 0;
 
-  const astrologerdetail = astrologerResponse?.getAstrologerById;
+ const astrologerdetail = isLoggedIn
+  ? astrologerResponse?.getAstrologerById
+  : astrologerResponse?.getAstrologerProfile;
   const { messages: t } = useLanguage();
   const chatStatus = getAstroStatus(astrologerdetail, "chat");
   const callStatus = getAstroStatus(astrologerdetail, "call");
@@ -231,7 +272,10 @@ export default function ProfileAstro({ astrologerId }) {
     }
   };
 
-if (astrologerloading) {
+  if (
+    (loading && networkStatus === NetworkStatus.loading) ||
+    authLoading
+  )  {
   return (
     <div className="w-full sm:p-3 sm:pt-5 md:pt-5 animate-pulse">
       <div className="max-w-7xl p-3 mx-auto rounded-lg shadow-md md:p-6">

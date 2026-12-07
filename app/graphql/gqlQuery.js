@@ -1114,7 +1114,6 @@ export const START_LIVE_INTERACTION = gql`
     }
   }
 `;
-
 export const GET_MY_LIVE_INTERACTION_HISTORY = gql`
   query GetMyLiveInteractionHistory(
     $searchInput: MyLiveInteractionHistorySearchInput
@@ -1144,6 +1143,56 @@ export const GET_MY_LIVE_INTERACTION_HISTORY = gql`
       totalCoinsDeducted
       totalAudioCalls
       totalVideoCalls
+    }
+  }
+`;
+
+export const GET_ASTROLOGER_PROFILE = gql`
+  query GetAstrologerProfile($id: ID!) {
+    getAstrologerProfile(id: $id) {
+      id
+      name
+      displayName
+      profilePic
+      about
+      experience
+      rating
+      languages
+      skills
+      problems
+
+      isBusy
+      isOnline
+      isChatActive
+      isCallActive
+      isLiveActive
+
+      totalSessions
+
+      activeOffer {
+        id
+        offerName
+        price
+        description
+      }
+
+      pricing {
+        id
+        type
+        price
+        originalPrice
+        offerPrice
+        commissionPercent
+        appliedOffer
+        isActive
+      }
+
+      reviews {
+        id
+        rating
+        comment
+        createdAt
+      }
     }
   }
 `;
