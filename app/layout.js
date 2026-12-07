@@ -133,7 +133,7 @@ export default function RootLayout({ children }) {
   position="top-center"
   reverseOrder={false}
   containerStyle={{
-    top: "50%",
+    top: "35%",
     left: "50%",
     transform: "translate(-50%, -50%)",
     position: "fixed",
@@ -141,7 +141,7 @@ export default function RootLayout({ children }) {
     maxWidth: "calc(100vw - 32px)",
   }}
   toastOptions={{
-    duration: 3500,
+    duration: 2000,
     style: {
       background: "#ffffff",
       color: "#25213b",

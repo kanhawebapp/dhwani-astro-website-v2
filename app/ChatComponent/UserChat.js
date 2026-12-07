@@ -199,50 +199,20 @@ const UserChat = ({
 
   const getintake = intakeRes?.getIntakeById;
 
-  // ================= STATES =================
-const getCurrentTime = () =>
-  new Date().toLocaleTimeString("en-IN", {
-    timeZone: "Asia/Kolkata",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: true,
-  });
-
-const WELCOME_MESSAGES = [
-  {
+   const WELCOME_MESSAGE = {
     sender: "Astrologer",
     message:
-      "🙏 Namaste! Dhwani Astro mein aapka hardik swagat hai. ",
-  },
-  {
-    sender: "Astrologer",
-    message:
-      "✨ Hamare astrologer aapki request review kar rahe hain aur jald hi aapse connect honge.",
-  },
- 
-];
+      "🙏 Namaste! Dhwani Astro mein aapka hardik swagat hai.✨ Hamare astrologer aapki request review kar rahe hain aur jald hi aapse connect honge.",
+    time: new Date().toLocaleTimeString("en-IN", {
+      timeZone: "Asia/Kolkata",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: true,
+    }),
+  }; 
 
-useEffect(() => {
-  const timers = [];
 
-  WELCOME_MESSAGES.forEach((msg, index) => {
-    const timer = setTimeout(() => {
-      const welcomeMessage = {
-        ...msg,
-        time: getCurrentTime(),
-      };
-
-      setMessages((prev) => [...prev, welcomeMessage]);
-    }, index * 3000);
-
-    timers.push(timer);
-  });
-
-  return () => {
-    timers.forEach(clearTimeout);
-  };
-}, []);
   const [message, setMessage] = useState("");
   const [messages, setMessages] = useState([]);
   //debugger;
@@ -307,7 +277,10 @@ useEffect(() => {
       timeLeft,
       chatEnded,
     };
-    localStorage.setItem("activeChatSession", JSON.stringify(chatSession));
+    if(localStorage.getItem(`activeChatRoom_${chatSession.room_Id}`)){
+      localStorage.setItem("activeChatSession", JSON.stringify(chatSession));
+    }
+    
   }, [room_Id, timeLeft, chatEnded]);
 
   useEffect(() => {
@@ -703,21 +676,27 @@ useEffect(() => {
     // });
     //  Leave Chat
     socket.on("leave_chat", (data) => {
+      console.log("comming in leave_chat");
+      
       if (data.roomId === room_Id) {
         localStorage.removeItem(`chatJoined_${room_Id}`);
         [
+          "activeRequests",
           "chatActive",
           `activeChatRoom_${room_Id}`,
           "activeChatSession",
           `queue_${room_Id}`,
           `timer_${room_Id}`,
         ].forEach((key) => {
-          localStorage.removeItem(key);
+          // debugger;
+          const test= localStorage.removeItem(key);
+          console.log("testttttttttttttttt",test);
         });
 
         setLeaveMessage("Chat ended by astrologer");
         setShowReviewPopup(true);
         setTimeout(() => {
+         
           dispatch(removeActiveRequest(room_Id));
           router.push("/astrologer/chat");
         }, 18000);
@@ -733,6 +712,7 @@ useEffect(() => {
 
     //  Completed Chat
     socket.on("chatCompleted", (data) => {
+      console.log("comming in chatCompleted");
       if (data.roomId !== room_Id) return;
 
       if (chatEndedRef.current) return; //  prevent duplicate
@@ -1084,11 +1064,7 @@ useEffect(() => {
                 )}
 
                 {/* MESSAGE TEXT */}
-             {msg.message && (
-  <div className="whitespace-pre-wrap break-words">
-    {msg.message}
-  </div>
-)}
+                 {msg.message && <div>{msg.message}</div>}
 
                 {msg.image && (
                   <div className="relative">
