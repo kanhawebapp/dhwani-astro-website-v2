@@ -535,7 +535,7 @@ export default function ProfileAstro({ astrologerId }) {
               </div>
 
               <div className="flex items-center w-full self-align-center place-self-center justify-center gap-5 mt-6 text-sm sm:flex-col lg:flex-row md:text-base">
-                <button
+                <CustomButton
                   disabled={chatStatus.disabled}
                   className={
                     chatStatus.disabled
@@ -578,8 +578,8 @@ export default function ProfileAstro({ astrologerId }) {
                       </span>
                     </div>
                   </div>
-                </button>
-                <button
+                </CustomButton>
+                <CustomButton
                   disabled={callStatus.disabled}
                   className={
                     callStatus.disabled
@@ -621,7 +621,7 @@ export default function ProfileAstro({ astrologerId }) {
                       </span>
                     </div>
                   </div>
-                </button>
+                </CustomButton>
               </div>
             </div>
           </div>
