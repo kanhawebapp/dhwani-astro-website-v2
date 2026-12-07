@@ -502,8 +502,7 @@ const showAstrologerSkeleton =
                                 <div className="mt-2 text-[10px] sm:text-xs font-semibold flex gap-1 items-center justify-center">
                                   <span className="text-red-500 text-base">
                                     ₹{" "}
-                                    {chatPrice?.offerPrice ||
-                                      chatPrice?.price ||
+                                    {chatPrice?.price || 
                                       0}
                                     /min
                                   </span>
