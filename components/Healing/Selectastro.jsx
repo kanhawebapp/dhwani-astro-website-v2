@@ -6,8 +6,16 @@ import Image from "next/image";
 import CustomButton from "../Custom/CustomButton";
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL;
 
-export default function Selectastro({ open, astrologers, onSelect, onClose }) {
+export default function Selectastro({
+  open,
+  bookingId,
+  astrologers,
+  onSelect,
+  onClose,
+}) {
   if (!open) return null;
+
+  console.log("Booking ID in Selectastro:", bookingId);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">

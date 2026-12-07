@@ -16,10 +16,12 @@ import { useRouter } from "next/navigation";
 import {
   GET_ASTROLOGER_BY_ID,
   GET_SIMILAR_ASTROLOGERS,
+  GET_ASTROLOGER_PROFILE
 } from "@/app/graphql/gqlQuery";
 import { useQuery, useMutation } from "@apollo/client/react";
-import { gql } from "@apollo/client";
+import { gql, NetworkStatus } from "@apollo/client";
 import RecentRequestPopup from "@/components/Custom/RecentRequestPopUp";
+import { useAuth } from "@/app/context/authContext";
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL;
 export const FOLLOW_ASTROLOGER = gql`
   mutation FollowAstrologer($astrologerId: ID!) {
@@ -101,19 +103,56 @@ export default function ProfileAstro({ astrologerId }) {
     };
   };
 
- const {
+
+
+    const { isLoggedIn, authLoading } = useAuth();
+
+  const selectedQuery = isLoggedIn
+    ? GET_ASTROLOGER_BY_ID
+    : GET_ASTROLOGER_PROFILE;
+
+  const {
   data: astrologerResponse,
-  loading: astrologerloading,
+  loading,
   error,
+  fetchMore,
   refetch,
-} = useQuery(GET_ASTROLOGER_BY_ID, {
+  networkStatus,
+} = useQuery(selectedQuery, {
+  skip: authLoading || !astrologerId,
   variables: {
-    id,
+    id: astrologerId,
   },
-  skip: !id,
   fetchPolicy: "network-only",
   notifyOnNetworkStatusChange: true,
 });
+
+  // const {
+  //   data: astrologerResponse,
+  //   loading: astrologerloading,
+  //   error,
+  //   refetch,
+  // } = useQuery(GET_ASTROLOGER_BY_ID, {
+  //   variables: {
+  //     id,
+  //   },
+  //   skip: !id,
+  //   fetchPolicy: "network-only",
+  //   notifyOnNetworkStatusChange: true,
+  // });
+  // const {
+  //   data: astrologerProfile,
+  //   loading: astrologerProfileloading,
+  //   errors,
+  //   refetchs,
+  // } = useQuery(GET_ASTROLOGER_PROFILE, {
+  //   variables: {
+  //     id,
+  //   },
+  //   skip: !id,
+  //   fetchPolicy: "network-only",
+  //   notifyOnNetworkStatusChange: true,
+  // });
   const { data: similarData } = useQuery(GET_SIMILAR_ASTROLOGERS, {
     variables: {
       astrologerId: id,
@@ -155,7 +194,9 @@ export default function ProfileAstro({ astrologerId }) {
   const followersCount =
     followersCountData?.getAstrologerFollowersCount?.totalFollowers || 0;
 
-  const astrologerdetail = astrologerResponse?.getAstrologerById;
+ const astrologerdetail = isLoggedIn
+  ? astrologerResponse?.getAstrologerById
+  : astrologerResponse?.getAstrologerProfile;
   const { messages: t } = useLanguage();
   const chatStatus = getAstroStatus(astrologerdetail, "chat");
   const callStatus = getAstroStatus(astrologerdetail, "call");
@@ -231,13 +272,75 @@ export default function ProfileAstro({ astrologerId }) {
     }
   };
 
-  if (astrologerloading) {
-    return (
-      <div className="text-center text-gray-600 mt-10">
-        Loading astrologer details...
+  if (
+    (loading && networkStatus === NetworkStatus.loading) ||
+    authLoading
+  )  {
+  return (
+    <div className="w-full sm:p-3 sm:pt-5 md:pt-5 animate-pulse">
+      <div className="max-w-7xl p-3 mx-auto rounded-lg shadow-md md:p-6">
+        
+        {/* Main Profile Skeleton Card */}
+        <div className="flex items-start justify-evenly bg-linear-to-r from-yellow-100 via-yellow-50 to-yellow-100 p-3 rounded-2xl md:p-6 flex-col gap-5 sm:flex-row md:gap-10">
+          
+          {/* Profile Image & Buttons */}
+          <div className="flex flex-col items-center justify-center w-full gap-4">
+            <div className="w-30 h-30 sm:w-35 sm:h-35 rounded-full bg-gray-300 border-4 border-yellow-200" />
+
+            <div className="w-24 h-9 rounded-full bg-gray-300" />
+
+            <div className="w-32 h-10 rounded-full bg-gray-300 mt-3 sm:mt-7" />
+          </div>
+
+          {/* Profile Details */}
+          <div className="flex flex-col gap-5 sm:flex-row sm:gap-5 lg:gap-20 w-full">
+            
+            {/* Name, Rating, Followers */}
+            <div className="flex flex-col gap-3 py-2 flex-1">
+              <div className="h-8 w-48 bg-gray-300 rounded-lg" />
+
+              <div className="flex items-center gap-2">
+                <div className="w-3 h-3 rounded-full bg-gray-300" />
+                <div className="h-4 w-16 bg-gray-300 rounded" />
+              </div>
+
+              <div className="flex items-center gap-3">
+                <div className="h-5 w-12 bg-gray-300 rounded" />
+                <div className="h-5 w-24 bg-gray-300 rounded" />
+              </div>
+
+              <div className="h-4 w-52 bg-gray-300 rounded" />
+
+              <div className="h-4 w-36 bg-gray-300 rounded" />
+            </div>
+
+            {/* Experience, Skills & Buttons */}
+            <div className="sm:w-60 lg:w-120 w-full flex flex-col gap-4">
+              <div className="space-y-4">
+                {[1, 2, 3, 4].map((item) => (
+                  <div
+                    key={item}
+                    className="grid grid-cols-2 gap-5"
+                  >
+                    <div className="h-4 w-20 bg-gray-300 rounded" />
+                    <div className="h-4 w-28 bg-gray-300 rounded" />
+                  </div>
+                ))}
+              </div>
+
+              {/* Chat & Call Buttons */}
+              <div className="flex items-center justify-center gap-5 mt-6 sm:flex-col lg:flex-row">
+                <div className="w-35 sm:w-50 h-16 rounded-2xl bg-gray-300" />
+                <div className="w-35 sm:w-50 h-16 rounded-2xl bg-gray-300" />
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
-    );
-  }
+    </div>
+  );
+}
+
 
   if (error) {
     return (
@@ -390,10 +493,10 @@ export default function ProfileAstro({ astrologerId }) {
               </div>
 
               <span className="text-xs sm:text-sm font-semibold text-black">
-                {astrologerdetail?.totalSessions || 0} + Satisfied Consultations
+                {(Number(astrologerdetail?.totalSessions) || 0) + 425} + Satisfied Consultations
               </span>
-                  <div className="text-xs sm:text-sm my-1 text-black font-semibold">
-                👥 {followersCount} Followers
+              <div className="text-xs sm:text-sm my-1 text-black font-semibold">
+                👥 {(Number(followersCount) || 0) + 250} Followers
               </div>
 
               {/* <div className="flex flex-col mt-0 text-sm text-gray-700 sm:gap-1 lg:gap-1">
@@ -432,7 +535,7 @@ export default function ProfileAstro({ astrologerId }) {
               </div>
 
               <div className="flex items-center w-full self-align-center place-self-center justify-center gap-5 mt-6 text-sm sm:flex-col lg:flex-row md:text-base">
-                <button
+                <CustomButton
                   disabled={chatStatus.disabled}
                   className={
                     chatStatus.disabled
@@ -465,7 +568,9 @@ export default function ProfileAstro({ astrologerId }) {
                     </span>
                     <div className="flex items-center gap-2">
                       <span className="text-lg text-red-500 font-extrabold">
-                          {chatPricing?.price === 0 ? "Free" : `₹${chatPricing?.price}`}
+                        {chatPricing?.price === 0
+                          ? "Free"
+                          : `₹${chatPricing?.price}`}
                       </span>
 
                       <span className="line-through text-gray-200 text-sm">
@@ -473,8 +578,8 @@ export default function ProfileAstro({ astrologerId }) {
                       </span>
                     </div>
                   </div>
-                </button>
-                <button
+                </CustomButton>
+                <CustomButton
                   disabled={callStatus.disabled}
                   className={
                     callStatus.disabled
@@ -506,7 +611,9 @@ export default function ProfileAstro({ astrologerId }) {
                     </span>
                     <div className="flex items-center gap-2">
                       <span className="text-lg text-red-500 font-extrabold">
-                         {callPricing?.price === 0 ? "Free" : `₹${callPricing?.price}`}
+                        {callPricing?.price === 0
+                          ? "Free"
+                          : `₹${callPricing?.price}`}
                       </span>
 
                       <span className="line-through text-gray-200 text-sm">
@@ -514,7 +621,7 @@ export default function ProfileAstro({ astrologerId }) {
                       </span>
                     </div>
                   </div>
-                </button>
+                </CustomButton>
               </div>
             </div>
           </div>
@@ -524,13 +631,13 @@ export default function ProfileAstro({ astrologerId }) {
           <div className="p-4 mt-4 border   shadow bg-linear-to-r from-purple-50  rounded-2xl md:p-6 via-violet-50 to-yellow-50">
             <h3 className="mb-1 text-lg font-bold text-gray-800">About Me</h3>
             <div className="text-sm text-gray-700">
-              <div className="text-xs sm:text-sm"
+              <div
+                className="text-xs sm:text-sm"
                 dangerouslySetInnerHTML={{
                   __html:
                     astrologerdetail?.about || "No description available.",
                 }}
               />
-          
             </div>
           </div>
 
@@ -569,7 +676,9 @@ export default function ProfileAstro({ astrologerId }) {
                           />
 
                           <div className="flex text-xs sm:text-sm text-black flex-col flex-1">
-                            <h4 className="font-semibold text-xs sm:text-sm">{astro.name}</h4>
+                            <h4 className="font-semibold text-xs sm:text-sm">
+                              {astro.name}
+                            </h4>
 
                             <p className="text-xs sm:text-sm text-gray-500">
                               {astro.skills?.join(", ")}
@@ -580,8 +689,9 @@ export default function ProfileAstro({ astrologerId }) {
                             </p>
 
                             <span className="text-sm text-red-600 font-bold">
-                             {chatPrice?.price === 0 ? "Free" : `₹${chatPrice?.price}/min`}
-
+                              {chatPrice?.price === 0
+                                ? "Free"
+                                : `₹${chatPrice?.price}/min`}
                             </span>
                           </div>
                         </div>

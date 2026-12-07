@@ -199,11 +199,10 @@ const UserChat = ({
 
   const getintake = intakeRes?.getIntakeById;
 
-  // ================= STATES =================
-  const WELCOME_MESSAGE = {
+   const WELCOME_MESSAGE = {
     sender: "Astrologer",
     message:
-      "Hey there! Welcome back 😊 Our consultant is reviewing your chat...",
+      "🙏 Namaste! Dhwani Astro mein aapka hardik swagat hai.✨ Hamare astrologer aapki request review kar rahe hain aur jald hi aapse connect honge.",
     time: new Date().toLocaleTimeString("en-IN", {
       timeZone: "Asia/Kolkata",
       hour: "2-digit",
@@ -211,7 +210,9 @@ const UserChat = ({
       second: "2-digit",
       hour12: true,
     }),
-  };
+  }; 
+
+
   const [message, setMessage] = useState("");
   const [messages, setMessages] = useState([]);
   //debugger;
@@ -276,7 +277,10 @@ const UserChat = ({
       timeLeft,
       chatEnded,
     };
-    localStorage.setItem("activeChatSession", JSON.stringify(chatSession));
+    if(localStorage.getItem(`activeChatRoom_${chatSession.room_Id}`)){
+      localStorage.setItem("activeChatSession", JSON.stringify(chatSession));
+    }
+    
   }, [room_Id, timeLeft, chatEnded]);
 
   useEffect(() => {
@@ -672,21 +676,27 @@ const UserChat = ({
     // });
     //  Leave Chat
     socket.on("leave_chat", (data) => {
+      console.log("comming in leave_chat");
+      
       if (data.roomId === room_Id) {
         localStorage.removeItem(`chatJoined_${room_Id}`);
         [
+          "activeRequests",
           "chatActive",
           `activeChatRoom_${room_Id}`,
           "activeChatSession",
           `queue_${room_Id}`,
           `timer_${room_Id}`,
         ].forEach((key) => {
-          localStorage.removeItem(key);
+          // debugger;
+          const test= localStorage.removeItem(key);
+          console.log("testttttttttttttttt",test);
         });
 
         setLeaveMessage("Chat ended by astrologer");
         setShowReviewPopup(true);
         setTimeout(() => {
+         
           dispatch(removeActiveRequest(room_Id));
           router.push("/astrologer/chat");
         }, 18000);
@@ -702,6 +712,7 @@ const UserChat = ({
 
     //  Completed Chat
     socket.on("chatCompleted", (data) => {
+      console.log("comming in chatCompleted");
       if (data.roomId !== room_Id) return;
 
       if (chatEndedRef.current) return; //  prevent duplicate
@@ -1053,7 +1064,7 @@ const UserChat = ({
                 )}
 
                 {/* MESSAGE TEXT */}
-                {msg.message && <div>{msg.message}</div>}
+                 {msg.message && <div>{msg.message}</div>}
 
                 {msg.image && (
                   <div className="relative">

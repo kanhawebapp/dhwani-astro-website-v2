@@ -1,97 +1,205 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
-import toast from "react-hot-toast";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@apollo/client/react";
+import { useRouter } from "next/navigation";
 
+import { GET_SERVICE, UPDATE_BOOKING_ASTROLOGER } from "@/app/graphql/gqlQuery";
 import Healdetail from "./Healdetail";
-import CustomButton from "@/components/Custom/CustomButton";
-import { GET_SERVICE } from "@/app/graphql/gqlQuery";
-import {
-  CREATE_SERVICE_BOOKING,
-  UPDATE_BOOKING_ASTROLOGER,
-} from "@/app/graphql/gqlQuery";
-
 import Image from "next/image";
+import CustomButton from "@/components/Custom/CustomButton";
+import Forminp from "@/components/Homepagecomp/Consultations/Concompo/Forminp";
+import HealingGuidanceModal from "@/components/navbarcomp/HealingGuidanceModal";
 import Selectastro from "../Selectastro";
+import toast from "react-hot-toast";
+import { useAuth } from "@/app/context/authContext";
 
-const BASE_URL =
-  process.env.NEXT_PUBLIC_BASE_URL || "https://dhwaniastro.com";
+const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL || "https://dhwaniastro.com";
+
+const INITIAL_FORM_DATA = {
+  name: "",
+  dob: "",
+  tob: "",
+  pob: "",
+  mail: "",
+  num: "",
+  gender: "",
+  txt: "",
+};
 
 const Heal = ({ categorySlug, serviceSlug }) => {
   const router = useRouter();
+const { user, authLoading } = useAuth();
 
-  const [pkgId, setPkgId] = useState(null);
-  const [showAstroModal, setShowAstroModal] = useState(false);
-  const [bookingId, setBookingId] = useState(null);
+const userId = user?.id;
+  const [showBookingModal, setShowBookingModal] = useState(false);
+  const [showAstrologerModal, setShowAstrologerModal] = useState(false);
+  const [createdBookingId, setCreatedBookingId] = useState(null);
 
-  // =========================
-  // GET SERVICE
-  // =========================
+  const [formDat, setformDat] = useState(INITIAL_FORM_DATA);
+  const [quantity, setQuantity] = useState(1);
+
+  const [showHealingModal, setShowHealingModal] = useState(false);
+  const [showEnquiryForm, setShowEnquiryForm] = useState(false);
 
   const { data, loading, error } = useQuery(GET_SERVICE, {
     variables: {
       slug: serviceSlug,
     },
+    skip: !serviceSlug,
   });
 
   const service = data?.getService;
 
-  // =========================
-  // CREATE BOOKING
-  // =========================
+  const serviceImage = service?.image
+    ? service.image.startsWith("http")
+      ? service.image
+      : `${BASE_URL}${service.image}`
+    : "/placeholder.webp";
 
-  const [createBooking, { loading: bookingLoading }] = useMutation(
-    CREATE_SERVICE_BOOKING
-  );
+  const startingPrice = Number(service?.price) || 0;
+  const totalPrice = startingPrice * quantity;
 
-  // =========================
-  // UPDATE BOOKING ASTROLOGER
-  // =========================
+  // Healing guidance modal timer
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setShowHealingModal(true);
+    }, 10000);
+
+    return () => clearTimeout(timer);
+  }, []);
+
+  // Body scroll lock for all modals
+  useEffect(() => {
+    const isAnyModalOpen =
+      showHealingModal ||
+      showEnquiryForm ||
+      showBookingModal ||
+      showAstrologerModal;
+
+    if (!isAnyModalOpen) return;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const handleEscape = (event) => {
+      if (event.key === "Escape") {
+        setShowHealingModal(false);
+        setShowEnquiryForm(false);
+        setShowBookingModal(false);
+        setShowAstrologerModal(false);
+      }
+    };
+
+    window.addEventListener("keydown", handleEscape);
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", handleEscape);
+    };
+  }, [
+    showHealingModal,
+    showEnquiryForm,
+    showBookingModal,
+    showAstrologerModal,
+  ]);
+
+  const handleHealingModalClose = () => {
+    setShowHealingModal(false);
+  };
+
+  const handleHealingContinue = () => {
+    setShowHealingModal(false);
+    setShowEnquiryForm(true);
+  };
+
+  const handleEnquiryClose = () => {
+    setShowEnquiryForm(false);
+  };
+
+  const handleBooking = () => {
+    setShowBookingModal(true);
+  };
+
+  const handleCloseBooking = () => {
+    setShowBookingModal(false);
+  };
+
+  const handleBookingCreated = (newBookingId) => {
+    console.log("Booking created:", newBookingId);
+
+    if (!newBookingId) {
+      toast.error("Unable to create booking. Please try again.");
+      return;
+    }
+
+    setCreatedBookingId(newBookingId);
+
+    setShowBookingModal(false);
+    setShowAstrologerModal(true);
+  };
 
   const [updateBookingAstrologer, { loading: updatingAstrologer }] =
     useMutation(UPDATE_BOOKING_ASTROLOGER);
 
-  // =========================
-  // STARTING PRICE
-  // =========================
+  const handleAstrologerSelect = async (mapping) => {
+    console.log("Selected mapping:", mapping);
+    console.log("Created booking ID:", createdBookingId);
 
-  const startingPrice = useMemo(() => {
-    if (!service) return 0;
+    const astrologerId = mapping?.astrologer?.id;
 
-    if (service.astrologerMappings?.length) {
-      const prices = service.astrologerMappings
-        .map((astrologer) => Number(astrologer.price))
-        .filter((price) => Number.isFinite(price));
-
-      if (prices.length > 0) {
-        return Math.min(...prices);
-      }
+    // Validate booking ID
+    if (!createdBookingId) {
+      toast.error("Booking ID is missing.");
+      return;
     }
 
-    return Number(service.price) || 0;
-  }, [service]);
+    // Validate astrologer ID
+    if (!astrologerId) {
+      toast.error("Astrologer information is missing.");
+      return;
+    }
 
-  // =========================
-  // LOADING
-  // =========================
+    try {
+      const { data } = await updateBookingAstrologer({
+        variables: {
+          bookingId: createdBookingId,
+          astrologerId: astrologerId,
+        },
+      });
+
+      const updatedBooking = data?.updateBookingAstrologer;
+
+      if (!updatedBooking?.id) {
+        toast.error("Unable to assign astrologer.");
+        return;
+      }
+
+      toast.success("Astrologer assigned successfully!");
+
+      // Close astrologer selection modal
+      setShowAstrologerModal(false);
+
+      // Navigate to payment using the original booking ID
+      router.push(`/buy-services/payment-options/${createdBookingId}`);
+    } catch (err) {
+      console.error("Update astrologer error:", err);
+
+      toast.error(
+        err?.graphQLErrors?.[0]?.message ||
+          err?.message ||
+          "Unable to select astrologer. Please try again.",
+      );
+    }
+  };
 
   if (loading) {
     return (
-      <div
-        className="flex min-h-[300px] items-center justify-center"
-        aria-busy="true"
-        aria-live="polite"
-      >
-        Loading...
+      <div className="flex min-h-[300px] items-center justify-center">
+        Loading service details...
       </div>
     );
   }
-
-  // =========================
-  // ERROR
-  // =========================
 
   if (error) {
     return (
@@ -104,173 +212,306 @@ const Heal = ({ categorySlug, serviceSlug }) => {
     );
   }
 
-  // =========================
-  // SERVICE NOT FOUND
-  // =========================
-
+  // Not found
   if (!service) {
     return (
-      <div
-        className="flex min-h-[300px] items-center justify-center px-4 text-center"
-        role="status"
-      >
+      <div className="flex min-h-[300px] items-center justify-center">
         Astrology service not found.
       </div>
     );
   }
 
-  const serviceName = service?.name || "Astrology Service";
+  // Inactive service
+  if (!service.isActive) {
+    return (
+      <div className="flex min-h-[300px] items-center justify-center px-4 text-center">
+        <p className="text-lg font-semibold text-gray-600">
+          This service is currently unavailable.
+        </p>
+      </div>
+    );
+  }
 
-  const serviceImage = service?.image
-    ? `${BASE_URL}${service.image}`
-    : "/placeholder.webp";
-
- 
-
-  const handleBooking = async () => {
-    if (!service?.id) {
-      toast.error("Service information is missing.");
-      return;
-    }
-
-    try {
-      const { data } = await createBooking({
-        variables: {
-          input: {
-            serviceId: service.id,
-
-            // Form removed.
-            // Send defaults only if these fields are optional
-            // this is garbage data
-            name: "test",
-            email: "test@gmail.com",
-            phone: "9999999999",
-            dob: "13223",
-            tob: "2323",
-            pob: "123123",
-            gender: "male",
-            concern: "test concern",
-          },
-        },
-      });
-
-      const booking = data?.createServiceBooking;
-
-      if (!booking?.id) {
-        toast.error("Unable to create booking.");
-        return;
-      }
-
-      // Save booking ID because update API needs it
-      setBookingId(booking.id);
-
-      // Now show astrologer selection
-      setShowAstroModal(true);
-    } catch (err) {
-      console.error("Create booking error:", err);
-
-      toast.error(
-        err?.message || "Unable to create booking. Please try again."
-      );
-    }
-  };
-
-
-
-  const handleAstrologerSelect = async (mapping) => {
-    const astrologerId = mapping?.astrologer?.id;
-
-    if (!bookingId) {
-      toast.error("Booking ID is missing.");
-      return;
-    }
-
-    if (!astrologerId) {
-      toast.error("Astrologer information is missing.");
-      return;
-    }
-
-    try {
-      const { data } = await updateBookingAstrologer({
-        variables: {
-          bookingId: bookingId,
-          astrologerId: astrologerId,
-        },
-      });
-
-      const booking = data?.updateBookingAstrologer;
-
-      if (!booking?.id) {
-        toast.error("Unable to assign astrologer.");
-        return;
-      }
-
-      setShowAstroModal(false);
-
-      // Go to payment
-      router.push(`/buy-services/payment-options/${booking.id}`);
-    } catch (err) {
-      console.error("Update astrologer error:", err);
-
-      toast.error(
-        err?.message || "Unable to select astrologer. Please try again."
-      );
-    }
-  };
+  const serviceName = service.name || "Astrology Service";
 
   return (
-    <main
-      className="flex w-full flex-col items-center justify-center gap-10 px-2 py-5 sm:px-4 md:py-5"
-      aria-label={`${serviceName} astrology service`}
-    >
-      <article
-        className="flex w-[93%] max-w-7xl flex-col items-start overflow-hidden rounded-3xl bg-white shadow-2xl sm:w-[85%] sm:flex-row"
-        itemScope
-        itemType="https://schema.org/Service"
+    <>
+      <main
+        className="flex w-full flex-col items-center gap-10 px-2 py-5 sm:px-4"
+        aria-label={`${serviceName} astrology service`}
       >
-        {/* IMAGE */}
-        <div className="flex flex-col items-center justify-center p-4 md:w-1/2">
-          <Image
-            className="h-73 w-full bg-center object-cover"
-            src={serviceImage}
-            alt={`${serviceName} - Dhwani Astro`}
-            width={800}
-            height={500}
-            priority
-            itemProp="image"
-          />
-        </div>
+        <HealingGuidanceModal
+          isOpen={showHealingModal}
+          onClose={handleHealingModalClose}
+          onContinue={handleHealingContinue}
+        />
 
-        {/* DETAILS */}
-        <div className="flex w-full flex-col justify-between px-3 py-4 sm:pr-8 md:w-1/2">
-          <Healdetail
-            sp={startingPrice}
-            data={service}
-            pkgId={pkgId}
-            setPkgId={setPkgId}
-          />
-
-          <CustomButton
-            aria-label={`Book ${serviceName} session`}
-            variant="gcircle"
-            className="mt-5 w-[40%] place-self-center rounded-full bg-green-500 px-2 py-1 text-xs shadow-xl duration-300 hover:scale-105 hover:bg-green-600 sm:w-[50%] sm:py-2 sm:text-md"
-            onClick={handleBooking}
-            disabled={bookingLoading}
+        {/* Free Enquiry Form */}
+        {showEnquiryForm && (
+          <div
+            className="fixed inset-0 z-[100000] flex items-center justify-center overflow-y-auto bg-black/60 p-3 backdrop-blur-md sm:p-6"
+            onClick={handleEnquiryClose}
           >
-            {bookingLoading ? "Creating..." : "Book Now"}
-          </CustomButton>
-        </div>
-      </article>
+            <div
+              className="relative my-auto w-full max-w-4xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <Forminp
+                mode="enquiry"
+                formDat={formDat}
+                setformDat={setformDat}
+                onClose={handleEnquiryClose}
+                pagedata={service}
+                onBookingCreated={handleBookingCreated}
+              />
+            </div>
+          </div>
+        )}
 
-      {/* ASTROLOGER SELECTION */}
-      <Selectastro
-        open={showAstroModal}
-        astrologers={service?.astrologerMappings || []}
-        loading={updatingAstrologer}
-        onSelect={handleAstrologerSelect}
-        onClose={() => setShowAstroModal(false)}
-      />
-    </main>
+        <article className="flex w-[93%] max-w-7xl flex-col overflow-hidden rounded-3xl bg-white shadow-2xl sm:w-[85%] md:flex-row">
+          {/* IMAGE */}
+          <div className="flex items-center justify-center p-4 md:w-1/2">
+            <Image
+              className="h-73 w-full rounded-2xl bg-center object-cover"
+              src={serviceImage}
+              alt="service image"
+              width={800}
+              height={500}
+              priority
+              unoptimized
+            />
+          </div>
+
+          {/* BASIC DETAILS */}
+          <div className="flex w-full flex-col justify-center px-4 py-5 sm:px-8 md:w-1/2">
+            <Healdetail sp={startingPrice} data={service} quantity={quantity} />
+
+            {/* Quantity Counter + Book Now */}
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-4">
+              {/* Quantity Counter */}
+              <div className="flex items-center gap-3 rounded-full border border-purple-200 bg-purple-50 px-3 py-2 shadow-sm">
+                <button
+                  type="button"
+                  onClick={() => setQuantity((prev) => Math.max(1, prev - 1))}
+                  disabled={quantity <= 1}
+                  aria-label="Decrease quantity"
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-lg font-bold text-purple-700 shadow transition hover:bg-purple-100 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  −
+                </button>
+
+                <span className="min-w-[24px] text-center text-base font-bold text-purple-800">
+                  {quantity}
+                </span>
+
+                <button
+                  type="button"
+                  onClick={() => setQuantity((prev) => prev + 1)}
+                  aria-label="Increase quantity"
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-purple-700 text-lg font-bold text-white shadow transition hover:bg-purple-800"
+                >
+                  +
+                </button>
+              </div>
+
+              {/* Book Now */}
+              <CustomButton
+                aria-label={`Book ${serviceName} for ${quantity} sessions`}
+                variant="gcircle"
+                onClick={handleBooking}
+                className="rounded-full bg-green-500 px-6 py-2 text-sm shadow-xl duration-300 hover:scale-105 hover:bg-green-600 sm:text-base"
+              >
+                Book Now
+              </CustomButton>
+            </div>
+          </div>
+        </article>
+
+        <div className="w-[93%] max-w-7xl space-y-8 sm:w-[85%]">
+          {/* DETAILS */}
+          {service.details && (
+            <section className="rounded-2xl border border-purple-100 bg-white p-5 shadow-md sm:p-7">
+              <h2 className="mb-3 text-xl font-bold text-purple-700">
+                About This Service
+              </h2>
+
+              <p className="whitespace-pre-line text-sm leading-7 text-gray-600 sm:text-base">
+                {service.details}
+              </p>
+            </section>
+          )}
+
+          {/* LONG TEXT */}
+          {service.longText && (
+            <section className="rounded-2xl border border-purple-100 bg-white p-5 shadow-md sm:p-7">
+              <h2 className="mb-3 text-xl font-bold text-purple-700">
+                More About This Service
+              </h2>
+
+              <p className="whitespace-pre-line text-sm leading-7 text-gray-600 sm:text-base">
+                {service.longText}
+              </p>
+            </section>
+          )}
+
+          {/* HIGHLIGHTS & BENEFITS */}
+          {(service.highlights?.length > 0 || service.benefits?.length > 0) && (
+            <section className="rounded-2xl border border-purple-100 bg-white p-5 shadow-md sm:p-7">
+              <h2 className="mb-4 text-xl font-bold text-purple-700">
+                Service Highlights & Key Benefits
+              </h2>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                {service.highlights?.map((highlight, index) => (
+                  <div
+                    key={index}
+                    className="flex items-start gap-3 rounded-xl bg-purple-50 p-3"
+                  >
+                    <span className="text-purple-600">✦</span>
+                    <p className="text-sm text-gray-700">{highlight}</p>
+                  </div>
+                ))}
+
+                {service.benefits?.map((benefit, index) => (
+                  <div
+                    key={index}
+                    className="rounded-xl border border-purple-100 bg-purple-50/60 p-3"
+                  >
+                    <h3 className="text-sm font-semibold text-purple-700">
+                      {benefit.title}
+                    </h3>
+
+                    <p className="mt-1 text-xs leading-5 text-gray-600 sm:text-sm">
+                      {benefit.description}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* HOW IT WORKS */}
+          {service.howItWorks?.length > 0 && (
+            <section className="rounded-2xl border border-purple-100 bg-white p-5 shadow-md sm:p-7">
+              <h2 className="mb-5 text-xl font-bold text-purple-700">
+                How It Works
+              </h2>
+
+              <div className="space-y-4">
+                {service.howItWorks.map((step, index) => (
+                  <div key={index} className="flex items-start gap-4">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-purple-600 text-sm font-bold text-white">
+                      {index + 1}
+                    </div>
+
+                    <p className="pt-1 text-sm leading-6 text-gray-700">
+                      {step}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* FAQ */}
+          {service.faqs?.length > 0 && (
+            <section className="rounded-2xl border border-purple-100 bg-white p-5 shadow-md sm:p-7">
+              <h2 className="mb-5 text-xl font-bold text-purple-700">
+                Frequently Asked Questions
+              </h2>
+
+              <div className="space-y-4">
+                {service.faqs.map((faq, index) => (
+                  <details
+                    key={index}
+                    className="group rounded-xl border border-gray-200 p-4"
+                  >
+                    <summary className="cursor-pointer list-none font-semibold text-gray-800">
+                      <div className="flex items-center justify-between gap-3">
+                        <span>{faq.question}</span>
+
+                        <span className="text-xl text-purple-600 transition-transform group-open:rotate-45">
+                          +
+                        </span>
+                      </div>
+                    </summary>
+
+                    <p className="mt-3 text-sm leading-6 text-gray-600">
+                      {faq.answer}
+                    </p>
+                  </details>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* TESTIMONIALS */}
+          {service.testimonials?.length > 0 && (
+            <section className="rounded-2xl border border-purple-100 bg-white p-5 shadow-md sm:p-7">
+              <h2 className="mb-5 text-xl font-bold text-purple-700">
+                Client Testimonials
+              </h2>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                {service.testimonials.map((testimonial, index) => (
+                  <div key={index} className="rounded-xl bg-purple-50 p-5">
+                    <p className="text-lg text-purple-500">“</p>
+
+                    <p className="text-sm leading-6 text-gray-700">
+                      {testimonial.content}
+                    </p>
+
+                    {testimonial.clientName && (
+                      <p className="mt-4 font-semibold text-purple-700">
+                        — {testimonial.clientName}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
+      </main>
+
+   {/* BOOKING FORM MODAL */}
+{showBookingModal && (
+  <div
+    className="fixed inset-0 z-[9999] flex items-center justify-center overflow-y-auto bg-[#160d25]/60 px-3 py-5 backdrop-blur-md sm:px-5"
+    onMouseDown={(e) => {
+      if (e.target === e.currentTarget) {
+        handleCloseBooking();
+      }
+    }}
+    role="dialog"
+    aria-modal="true"
+    aria-label="Book astrology service"
+  >
+    <div className="relative my-auto w-full max-w-4xl">
+      <div className="relative max-h-[92vh] overflow-y-auto rounded-3xl shadow-2xl">
+       <Forminp
+    userId={userId}
+    mode="booking"
+    formDat={formDat}
+    setformDat={setformDat}
+    pagedata={service}
+    onClose={handleCloseBooking}
+    onBookingCreated={handleBookingCreated}
+  />
+      </div>
+    </div>
+  </div>
+)}
+
+  {/* ASTROLOGER SELECTION MODAL */}
+<Selectastro
+  open={showAstrologerModal}
+  bookingId={createdBookingId}
+  astrologers={service?.astrologerMappings || []}
+  onClose={() => setShowAstrologerModal(false)}
+  onSelect={handleAstrologerSelect}
+/>
+    </>
   );
 };
 

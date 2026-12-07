@@ -21,7 +21,7 @@ const GET_MY_SERVICE_BOOKINGS = gql`
 
         astrologer {
           id
-          name
+          displayName
         }
       }
 
@@ -203,7 +203,7 @@ export default function ServiceBookingHistory() {
                   {/* Astrologer */}
                   <p className="mt-1 text-xs sm:text-sm text-gray-500">
                     Astrologer:{" "}
-                    {booking?.astrologer?.name ||
+                    {booking?.astrologer?.displayName ||
                       "Not Assigned"}
                   </p>
 

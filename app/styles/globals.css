@@ -94,6 +94,11 @@ element.style {
 /* Popup */
 
 /* consultation css */
+
+
+.css-1j7lvk4-control {
+    min-height: 46px !important;
+}
 .blog-btn,
 .lang-btn {
   padding: 2px 6px;
