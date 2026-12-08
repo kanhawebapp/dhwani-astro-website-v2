@@ -170,24 +170,32 @@ function AstroCCard({ mode = "chat", data = [], loading }) {
                   )}
 
                   <div className="flex  items-start justify-between w-full gap-5 sm:gap-2 astro-image-price-box md:flex-row md:gap-3">
-                    <div className="w-[30%] md:w-[32%] flex flex-col items-center justify-between pt-5 md:pt-5 astro-image-name place-self-center gap-3 sm:gap-8">
-                      <Image
-                        src={
-                          astro?.profilePic
-                            ? `${BASE_URL}${astro.profilePic}`
-                            : "/man.png"
-                        }
-                        className="object-cover cursor-pointer  border-purple-200 rounded-full shadow-md w-22 h-22 sm:w-full sm:h-22"
-                        width={50}
-                        height={50}
-                        loading="lazy"
-                        alt="Astro Image"
-                        onClick={() => astrologerprofile(astro?.id)}
-                      />
-                      <div className=" flex md:flex items-center space-x-2 justify-around w-[80%]">
-                        <AstrologerPrice mode={mode} astro={astro} />
-                      </div>
-                    </div>
+       <div className="w-[30%] md:w-[32%] flex flex-col items-center justify-between pt-5 astro-image-name place-self-center gap-3 sm:gap-8">
+
+  {/* Responsive Astrologer Image */}
+  <div className="relative w-[clamp(5rem,11vw,6rem)] aspect-square shrink-0">
+    <Image
+      src={
+        astro?.profilePic
+          ? `${BASE_URL}${astro.profilePic}`
+          : "/man.png"
+      }
+      className="object-contain cursor-pointer border border-purple-200 shadow-md w-full h-full [clip-path:circle(50%)]"
+      width={300}
+      height={300}
+      sizes="(max-width: 640px) 80px, (max-width: 1024px) 110px, 160px"
+      loading="lazy"
+      alt="Astro Image"
+      onClick={() => astrologerprofile(astro?.id)}
+    />
+  </div>
+
+  {/* Astrologer Price */}
+  <div className="flex items-center space-x-2 justify-around w-full">
+    <AstrologerPrice mode={mode} astro={astro} />
+  </div>
+
+</div>
                     <div className="w-[70%] md:w-[68%] flex flex-col items-start justify-start md:p-1 gap-2 rounded-lg astrologer-price-skill from-violet-200 to-purple-200">
                       <div className="flex flex-col items-start md:gap-0.8 gap-1 astro-name-exp">
                         <h2
