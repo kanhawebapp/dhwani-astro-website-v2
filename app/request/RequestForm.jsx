@@ -672,6 +672,9 @@ export default function RequestForm({ mode, astroId }) {
                   control={control}
                   render={({ field }) => <input type="hidden" {...field} />}
                 />
+                  <label className="ml-1 text-sm font-semibold text-[#38243f]">
+                      Birth Place
+                    </label>
 
                 <LocationSelector
                   onSelect={(loc) => {

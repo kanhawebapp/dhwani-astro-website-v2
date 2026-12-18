@@ -10,6 +10,7 @@ import { GET_CATEGORIES, GET_SERVICES } from "@/app/graphql/gqlQuery";
 import { useEffect, useState } from "react";
 import HealingGuidanceModal from "./HealingGuidanceModal";
 import Forminp from "../Homepagecomp/Consultations/Concompo/Forminp";
+
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL;
 
 const ServiceCardSkeleton = () => {
@@ -19,7 +20,6 @@ const ServiceCardSkeleton = () => {
 
       <div className="p-2">
         <div className="mx-auto mb-3 h-5 w-32 rounded-full bg-gray-200" />
-
         <div className="mx-auto h-8 w-[60%] rounded-full bg-gray-200" />
       </div>
     </div>
@@ -28,24 +28,19 @@ const ServiceCardSkeleton = () => {
 
 export default function Dhservices() {
   const { messages: t } = useLanguage();
+
   const [search, setSearch] = useState("");
   const [showHealingModal, setShowHealingModal] = useState(false);
   const [showEnquiryForm, setShowEnquiryForm] = useState(false);
+
   const [formDat, setformDat] = useState({
     name: "",
     dob: "",
-
     num: "",
     gender: "",
   });
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setShowHealingModal(true);
-    }, 10000);
 
-    return () => clearTimeout(timer);
-  }, []);
-
+  // Lock background scrolling whenever a modal is open
   useEffect(() => {
     if (!showHealingModal && !showEnquiryForm) return;
 
@@ -57,14 +52,25 @@ export default function Dhservices() {
     };
   }, [showHealingModal, showEnquiryForm]);
 
+  // Close Healing Guidance Modal
   const handleHealingModalClose = () => {
     setShowHealingModal(false);
   };
 
+  // Continue from Healing Guidance to Enquiry Form
   const handleHealingContinue = () => {
     setShowHealingModal(false);
+    setShowEnquiryForm(true);
+  };
 
-    // TODO: Connect free enquiry flow here
+  // Open Healing Guidance Modal from service card
+  const handleEnquiryClick = () => {
+    setShowHealingModal(true);
+  };
+
+  // Close Enquiry Form
+  const handleEnquiryClose = () => {
+    setShowEnquiryForm(false);
   };
 
   const {
@@ -80,12 +86,13 @@ export default function Dhservices() {
     error: categoriesError,
     refetch: refetchCategories,
   } = useQuery(GET_CATEGORIES);
+
   const categories = (categoriesData?.getCategories || []).filter(
-    (category) => category.isActive !== false,
+    (category) => category.isActive !== false
   );
 
   const nullCategoryServices = (servicesData?.getServices || []).filter(
-    (service) => service.category === null && service.isActive === true,
+    (service) => service.category === null && service.isActive === true
   );
 
   const cards = [
@@ -105,7 +112,9 @@ export default function Dhservices() {
       href: service.slug,
       type: "service",
     })),
-  ].filter((item) => item.name.toLowerCase().includes(search.toLowerCase()));
+  ].filter((item) =>
+    item.name.toLowerCase().includes(search.toLowerCase())
+  );
 
   useScrollZoom(".head-wrap");
 
@@ -160,7 +169,7 @@ export default function Dhservices() {
     );
   }
 
-  if (cards.length === 0) {
+  if (cards.length === 0 && !search) {
     return (
       <section className="flex min-h-[450px] w-full items-center justify-center p-5">
         <div className="relative flex max-w-2xl flex-col items-center overflow-hidden rounded-4xl border border-purple-100 bg-gradient-to-br from-purple-50 via-white to-yellow-50 px-6 py-14 text-center shadow-xl sm:px-12">
@@ -251,7 +260,11 @@ export default function Dhservices() {
                 <div className="block">
                   <div className="relative h-35 w-full overflow-hidden sm:h-50">
                     <Image
-                      src={`${BASE_URL}${item.image}` || "/placeholder.webp"}
+                      src={
+                        item.image
+                          ? `${BASE_URL}${item.image}`
+                          : "/placeholder.webp"
+                      }
                       alt={item.name}
                       width={300}
                       height={160}
@@ -265,18 +278,27 @@ export default function Dhservices() {
                     />
                   </div>
 
-                  <div className="p-1 sm:p-2">
-                    <h3 className="mb-1 text-base font-bold text-[#8a2be2] sm:text-lg">
+                  <div className="p-2">
+                    <h3 className="mb-2 text-base font-bold text-[#8a2be2] sm:text-lg">
                       {item.name}
                     </h3>
 
-                    <div className="mt-1 mb-1 flex w-full flex-col items-center justify-around gap-2 sm:gap-3 lg:flex-row">
+                    {/* Explore Now + Enquiry Now Buttons */}
+                    <div className="mt-1 mb-1 flex w-full items-center justify-center gap-2 px-1 sm:gap-3 sm:px-2">
                       <Link
                         href={item.href}
-                        className="w-[60%] rounded-full bg-[#8a2be2] px-2 py-1 text-xs text-white transition hover:bg-[#7325c0] sm:w-[60%] sm:px-4 sm:py-1.5 sm:text-base"
+                        className="flex w-1/2 items-center justify-center rounded-full bg-[#8a2be2] px-2 py-2 text-xs font-semibold text-white transition hover:bg-[#7325c0] sm:text-sm"
                       >
                         {t?.healing?.exp || "Explore Now"}
                       </Link>
+
+                      <button
+                        type="button"
+                        onClick={handleEnquiryClick}
+                        className="flex w-1/2 items-center justify-center rounded-full border border-[#8a2be2] bg-white px-2 py-2 text-xs font-semibold text-[#8a2be2] transition hover:bg-[#8a2be2] hover:text-white sm:text-sm"
+                      >
+                        Enquiry Now
+                      </button>
                     </div>
                   </div>
                 </div>
