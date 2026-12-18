@@ -3,6 +3,7 @@ const nextConfig = {
   reactStrictMode: false,
 
   images: {
+    qualities: [75, 90],
     domains: [
       "json.astrologyapi.com",
       "dhwaniastro.com",

@@ -8,12 +8,6 @@ const kundaliMilanContent = {
     ],
   },
 
-  calculator: {
-    title: "Free Kundali Milan Calculator",
-    description:
-      "Enter the birth details of both partners to explore traditional Ashtakoot Gun Milan and horoscope compatibility.",
-  },
-
   about: {
     title: "What Is Kundali Milan?",
     paragraphs: [

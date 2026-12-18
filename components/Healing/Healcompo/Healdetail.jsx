@@ -61,10 +61,7 @@ export default function Healdetail({ data, sp, quantity = 1 }) {
               { label: "Duration", value: data.duration },
               { label: "Mode", value: data.mode },
               { label: "Best For", value: data.bestFor },
-              {
-                label: "Practitioner",
-                value: data.practitioner,
-              },
+             
             ]
               .filter((item) => item.value)
               .map((item) => (

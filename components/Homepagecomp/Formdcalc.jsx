@@ -1,6 +1,6 @@
-'use client';
+"use client";
 
-import CustomButton from "../Custom/CustomButton";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import UserDetFD from "../Smcompo/UserDetFD";
 import { useDispatch, useSelector } from "react-redux";
@@ -13,7 +13,41 @@ export default function Formdcalc({ slug = "kundlislug" }) {
   const { messages: t } = useLanguage();
   const router = useRouter();
   const dispatch = useDispatch();
-const content = loadAstroContent[slug] || loadAstroContent.kundlislug;
+
+  const [astroContent, setAstroContent] = useState(null);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const fetchContent = async () => {
+      try {
+        const data = await loadAstroContent(slug);
+
+        if (isMounted) {
+          const fallback = await loadAstroContent("kundlislug");
+          setAstroContent(data || fallback);
+        }
+      } catch (error) {
+        console.error("Failed to load Astro content:", error);
+
+        if (isMounted) {
+          setAstroContent(null);
+        }
+      }
+    };
+
+    fetchContent();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [slug]);
+
+  const content = astroContent || {
+    intro: {},
+    calculator: {},
+  };
+
   const matchData = useSelector((state) => state.daUserForm.matchForm);
 
   const handleBoyChange = (e) => {
@@ -21,7 +55,7 @@ const content = loadAstroContent[slug] || loadAstroContent.kundlislug;
       setMatchData({
         boyData: { ...matchData.boyData, [e.target.name]: e.target.value },
         girlData: matchData.girlData,
-      })
+      }),
     );
   };
 
@@ -30,40 +64,37 @@ const content = loadAstroContent[slug] || loadAstroContent.kundlislug;
       setMatchData({
         boyData: matchData.boyData,
         girlData: { ...matchData.girlData, [e.target.name]: e.target.value },
-      })
+      }),
     );
   };
 
+const handleBoyLocationSelect = (loc) => {
+  dispatch(
+    setMatchData({
+      boyData: {
+        ...(matchData?.boyData || {}),
+        birthplace: loc?.city || loc?.label || "",
+        lat: Number(loc?.latitude ?? loc?.lat ?? 0),
+        lon: Number(loc?.longitude ?? loc?.lon ?? 0),
+      },
+      girlData: matchData?.girlData || {},
+    }),
+  );
+};
 
-  const handleBoyLocationSelect = (loc) => {
-    dispatch(
-      setMatchData({
-        boyData: {
-          ...(matchData?.boyData || {}),
-          birthplace: loc?.label || "",
-          lat: loc?.lat || 0,
-          lon: loc?.lon || 0,
-        },
-        girlData: matchData?.girlData || {},
-      })
-    );
-
-  };
-
-  const handleGirlLocationSelect = (loc) => {
-    dispatch(
-      setMatchData({
-        boyData: matchData?.boyData || {},
-        girlData: {
-          ...(matchData?.girlData || {}),
-          birthplace: loc?.label || "",
-          lat: loc?.lat || 0,
-          lon: loc?.lon || 0,
-        },
-      })
-    );
-  };
-
+const handleGirlLocationSelect = (loc) => {
+  dispatch(
+    setMatchData({
+      boyData: matchData?.boyData || {},
+      girlData: {
+        ...(matchData?.girlData || {}),
+        birthplace: loc?.city || loc?.label || "",
+        lat: Number(loc?.latitude ?? loc?.lat ?? 0),
+        lon: Number(loc?.longitude ?? loc?.lon ?? 0),
+      },
+    }),
+  );
+};
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -99,16 +130,16 @@ const content = loadAstroContent[slug] || loadAstroContent.kundlislug;
           src="/ds-img/ganeshji.png"
         />
         <div className="kundli-para text-black flex flex-col text-sm mt-2">
- <h4 className="text-md sm:text-2xl text-center font-bold uppercase">
-  {content.intro?.title ||
-    t?.comfree?.kuhead ||
-    "Get Free Online Kundli Matching"}
-</h4>
+          <h4 className="text-md sm:text-2xl text-center font-bold uppercase">
+            {content.intro?.title ||
+              t?.comfree?.kuhead ||
+              "Get Free Online Kundli Matching"}
+          </h4>
 
-<p className="text-xs sm:text-sm">
-  {content.intro?.paragraphs?.[0] ||
-    "Enter the birth details of both partners to explore traditional Kundali Matching."}
-</p>
+          <p className="text-xs sm:text-sm">
+            {content.intro?.paragraphs?.[0] ||
+              "Enter the birth details of both partners to explore traditional Kundali Matching."}
+          </p>
         </div>
       </div>
 
@@ -129,12 +160,14 @@ const content = loadAstroContent[slug] || loadAstroContent.kundlislug;
             />
           </div>
 
-          <button aria-label="Show Match Details"
+          <button
+            aria-label="Show Match Details"
             type="submit"
-            className="w-[50%] text-xs sm:text-sm cursor-pointer place-self-center mx-auto bg-purple-600 hover:bg-purple-700 text-white py-2 rounded-full shadow-lg">
-      {content.calculator?.buttonText ||
-  t?.comfree?.kumatch ||
-  "Show Match Details"}
+            className="w-[50%] text-xs sm:text-sm cursor-pointer place-self-center mx-auto bg-purple-600 hover:bg-purple-700 text-white py-2 rounded-full shadow-lg"
+          >
+            {content.calculator?.buttonText ||
+              t?.comfree?.kumatch ||
+              "Show Match Details"}
           </button>
         </div>
       </form>
