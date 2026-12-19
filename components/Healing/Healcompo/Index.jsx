@@ -9,7 +9,6 @@ import Healdetail from "./Healdetail";
 import Image from "next/image";
 import CustomButton from "@/components/Custom/CustomButton";
 import Forminp from "@/components/Homepagecomp/Consultations/Concompo/Forminp";
-import HealingGuidanceModal from "@/components/navbarcomp/HealingGuidanceModal";
 import Selectastro from "../Selectastro";
 import toast from "react-hot-toast";
 import { useAuth } from "@/app/context/authContext";
@@ -60,14 +59,6 @@ const userId = user?.id;
   const startingPrice = Number(service?.price) || 0;
   const totalPrice = startingPrice * quantity;
 
-  // Healing guidance modal timer
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setShowHealingModal(true);
-    }, 10000);
-
-    return () => clearTimeout(timer);
-  }, []);
 
   // Body scroll lock for all modals
   useEffect(() => {
@@ -240,11 +231,7 @@ const userId = user?.id;
         className="flex w-full flex-col items-center gap-10 px-2 py-5 sm:px-4"
         aria-label={`${serviceName} astrology service`}
       >
-        <HealingGuidanceModal
-          isOpen={showHealingModal}
-          onClose={handleHealingModalClose}
-          onContinue={handleHealingContinue}
-        />
+   
 
         {/* Free Enquiry Form */}
         {showEnquiryForm && (

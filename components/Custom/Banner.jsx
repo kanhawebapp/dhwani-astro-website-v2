@@ -1,45 +1,40 @@
-
 import { print } from "graphql";
 import { GET_BANNERS } from "@/app/graphql/gqlQuery";
 import BannerCarousel from "./BannerCarousel";
 
 const GRAPHQL_URL = process.env.NEXT_PUBLIC_GRAPHQL_URL;
-const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL;
+const BASE_URL = (
+  process.env.NEXT_PUBLIC_BASE_URL || ""
+).replace(/\/$/, "");
 
 async function getBanners() {
   if (!GRAPHQL_URL) {
-    throw new Error("GRAPHQL_API_URL is not configured");
+    throw new Error("GRAPHQL_URL is not configured");
   }
 
-  try {
-    const response = await fetch(GRAPHQL_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        query: print(GET_BANNERS),
-        variables: { language: "en" },
-      }),
-      next: { revalidate: 300 },
-    });
+  const response = await fetch(GRAPHQL_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      query: print(GET_BANNERS),
+      variables: { language: "en" },
+    }),
+    next: { revalidate: 300 },
+  });
 
-    const result = await response.json();
-
-    console.log(
-      "[Banner] API Response:",
-      JSON.stringify(result, null, 2)
-    );
-
-    if (!response.ok || result.errors?.length) {
-      throw new Error("Banner request failed");
-    }
-
-    return result.data?.getBanners?.data ?? [];
-  } catch (error) {
-    console.error("[Banner] Fetch failed:", error);
-    throw error;
+  if (!response.ok) {
+    throw new Error(`Banner API failed: ${response.status}`);
   }
+
+  const result = await response.json();
+
+  if (result.errors?.length) {
+    throw new Error("Banner GraphQL request failed");
+  }
+
+  return result.data?.getBanners?.data ?? [];
 }
 
 export default async function Banner() {
@@ -65,23 +60,22 @@ export default async function Banner() {
       const desktopBanner = desktop[index];
       const mobileBanner = mobile[index];
 
+      const getImageUrl = (path) =>
+        path
+          ? `${BASE_URL}${path.startsWith("/") ? "" : "/"}${path}`
+          : null;
+
       return {
-        id: desktopBanner?.id ?? mobileBanner?.id,
+        id: desktopBanner?.id ?? mobileBanner?.id ?? index,
 
         heading:
           desktopBanner?.heading ??
           mobileBanner?.heading ??
           "Banner",
 
-        desktopImage: desktopBanner?.imageUrl
-          ? `${BASE_URL}${desktopBanner.imageUrl}`
-          : null,
+        desktopImage: getImageUrl(desktopBanner?.imageUrl),
+        mobileImage: getImageUrl(mobileBanner?.imageUrl),
 
-        mobileImage: mobileBanner?.imageUrl
-          ? `${BASE_URL}${mobileBanner.imageUrl}`
-          : null,
-
-        // Desktop link preferred, mobile fallback
         bannerlink:
           desktopBanner?.bannerlink ||
           mobileBanner?.bannerlink ||

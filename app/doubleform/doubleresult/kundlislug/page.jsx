@@ -12,7 +12,15 @@ import {
 } from "@/app/redux/services/astrologyAPI";
 
 const KundliMilan = () => {
-  const matchData = useSelector((state) => state.daUserForm.matchForm);
+  const matchData = useSelector(
+    (state) => state.daUserForm.matchForm
+  );
+
+  const STORAGE_KEY = "kundli_milan_report";
+
+  const [savedMatchData, setSavedMatchData] = useState(null);
+  const [storageLoaded, setStorageLoaded] = useState(false);
+  const [hasCachedReport, setHasCachedReport] = useState(false);
 
   const [localMatchData, setLocalMatchData] = useState(null);
   const [matchObsData, setMatchObsData] = useState(null);
@@ -20,68 +28,155 @@ const KundliMilan = () => {
   const [manglikData, setManglikData] = useState(null);
   const [matchReport, setMatchReport] = useState(null);
 
-  const [triggerMatch, { isLoading, isError, error }] =
-    useGetMatchAsktPMutation();
+  // Redux data available ho toh use karo,
+  // otherwise localStorage wala data use karo.
+  const displayMatchData =
+    matchData?.boyData && matchData?.girlData
+      ? matchData
+      : savedMatchData;
+
+  const [
+    triggerMatch,
+    { isLoading, isError, error },
+  ] = useGetMatchAsktPMutation();
+
   const [triggerMatchObs] = useGetMatchObstMutation();
   const [triggerMatchAstro] = useGetMatchAstroMutation();
   const [triggerManglik] = useGetMatchManglikMutation();
   const [triggerMatchReport] = useGetMatchMrepoMutation();
 
+  // STEP 1: Refresh ke baad localStorage se data restore karo
   useEffect(() => {
-    if (!matchData?.boyData || !matchData?.girlData) return;
+    try {
+      const storedData = localStorage.getItem(STORAGE_KEY);
+
+      if (storedData) {
+        const parsedData = JSON.parse(storedData);
+
+        const reduxHasData =
+          matchData?.boyData && matchData?.girlData;
+
+        // Agar Redux mein naya form data hai,
+        // toh purani cached report use mat karo.
+        const isSameForm =
+          !reduxHasData ||
+          JSON.stringify(matchData) ===
+            JSON.stringify(parsedData.matchData);
+
+        if (parsedData.matchData && isSameForm) {
+          setSavedMatchData(parsedData.matchData);
+
+          setLocalMatchData(parsedData.localMatchData || null);
+          setMatchObsData(parsedData.matchObsData || null);
+          setAstroData(parsedData.astroData || null);
+          setManglikData(parsedData.manglikData || null);
+          setMatchReport(parsedData.matchReport || null);
+
+          setHasCachedReport(true);
+        }
+      }
+    } catch (err) {
+      console.error("LocalStorage read error:", err);
+    } finally {
+      setStorageLoaded(true);
+    }
+  }, []);
+
+  // STEP 2: Cached report nahi hai toh API call karo
+  useEffect(() => {
+    if (!storageLoaded || !displayMatchData?.boyData ||
+        !displayMatchData?.girlData) return;
+
+    // Same form ki report already available hai.
+    if (
+      hasCachedReport &&
+      JSON.stringify(displayMatchData) ===
+        JSON.stringify(savedMatchData)
+    ) {
+      return;
+    }
+
+    const boy = displayMatchData.boyData;
+    const girl = displayMatchData.girlData;
+
+    if (!boy.dob || !girl.dob ||
+        !boy.birthTime || !girl.birthTime) return;
 
     const payload = {
-      m_day: new Date(matchData.boyData.dob).getDate(),
-      m_month: new Date(matchData.boyData.dob).getMonth() + 1,
-      m_year: new Date(matchData.boyData.dob).getFullYear(),
-      m_hour: +matchData.boyData.birthTime.split(":")[0],
-      m_min: +matchData.boyData.birthTime.split(":")[1],
-      m_lat: matchData.boyData.lat || 0,
-      m_lon: matchData.boyData.lon || 0,
+      m_day: new Date(boy.dob).getDate(),
+      m_month: new Date(boy.dob).getMonth() + 1,
+      m_year: new Date(boy.dob).getFullYear(),
+      m_hour: Number(boy.birthTime.split(":")[0]),
+      m_min: Number(boy.birthTime.split(":")[1]),
+      m_lat: boy.lat || 0,
+      m_lon: boy.lon || 0,
       m_tzone: 5.5,
-      m_birthplace: matchData.boyData.birthplace,
+      m_birthplace: boy.birthplace,
 
-      f_day: new Date(matchData.girlData.dob).getDate(),
-      f_month: new Date(matchData.girlData.dob).getMonth() + 1,
-      f_year: new Date(matchData.girlData.dob).getFullYear(),
-      f_hour: +matchData.girlData.birthTime.split(":")[0],
-      f_min: +matchData.girlData.birthTime.split(":")[1],
-      f_lat: matchData.girlData.lat || 0,
-      f_lon: matchData.girlData.lon || 0,
+      f_day: new Date(girl.dob).getDate(),
+      f_month: new Date(girl.dob).getMonth() + 1,
+      f_year: new Date(girl.dob).getFullYear(),
+      f_hour: Number(girl.birthTime.split(":")[0]),
+      f_min: Number(girl.birthTime.split(":")[1]),
+      f_lat: girl.lat || 0,
+      f_lon: girl.lon || 0,
       f_tzone: 5.5,
-      f_birthplace: matchData.girlData.birthplace,
+      f_birthplace: girl.birthplace,
     };
 
-const fetchData = async () => {
-  try {
-    const [
-      result,
-      obsResult,
-      astroResult,
-      manglikResult,
-      reportResult,
-    ] = await Promise.all([
-      triggerMatch(payload).unwrap(),
-      triggerMatchObs(payload).unwrap(),
-      triggerMatchAstro(payload).unwrap(),
-      triggerManglik(payload).unwrap(),
-      triggerMatchReport(payload).unwrap(),
-    ]);
+    const fetchData = async () => {
+      try {
+        const [
+          result,
+          obsResult,
+          astroResult,
+          manglikResult,
+          reportResult,
+        ] = await Promise.all([
+          triggerMatch(payload).unwrap(),
+          triggerMatchObs(payload).unwrap(),
+          triggerMatchAstro(payload).unwrap(),
+          triggerManglik(payload).unwrap(),
+          triggerMatchReport(payload).unwrap(),
+        ]);
 
-    setLocalMatchData(result);
-    setMatchObsData(obsResult);
-    setAstroData(astroResult);
-    setManglikData(manglikResult);
-    setMatchReport(reportResult);
+        // Update component states
+        setLocalMatchData(result);
+        setMatchObsData(obsResult);
+        setAstroData(astroResult);
+        setManglikData(manglikResult);
+        setMatchReport(reportResult);
 
-  } catch (err) {
-    console.error("API error:", err);
-  }
-};
+        setSavedMatchData(displayMatchData);
+        setHasCachedReport(true);
+
+        // STEP 3: Save complete report in localStorage
+        const reportData = {
+          matchData: displayMatchData,
+          localMatchData: result,
+          matchObsData: obsResult,
+          astroData: astroResult,
+          manglikData: manglikResult,
+          matchReport: reportResult,
+        };
+
+        localStorage.setItem(
+          STORAGE_KEY,
+          JSON.stringify(reportData)
+        );
+
+      } catch (err) {
+        console.error("Kundli Milan API error:", err);
+      }
+    };
 
     fetchData();
+
   }, [
-    matchData,
+    storageLoaded,
+    displayMatchData,
+    savedMatchData,
+    hasCachedReport,
     triggerMatch,
     triggerMatchObs,
     triggerMatchAstro,
@@ -156,35 +251,35 @@ const fetchData = async () => {
           <div className="grid grid-cols-2 text-black md:grid-cols-2 gap-6 text-sm">
             <div className="bg-purple-200 text-xs sm:text-md p-4 rounded-lg flex flex-col gap-1">
               <p>
-                <strong>Name:</strong> {matchData?.boyData?.name}
+                <strong>Name:</strong> {displayMatchData?.boyData?.name}
               </p>
               <p>
-                <strong>Birth Date:</strong> {matchData?.boyData?.dob}
+                <strong>Birth Date:</strong> {displayMatchData?.boyData?.dob}
               </p>
               <p>
-                <strong>Birth Time:</strong> {matchData?.boyData?.birthTime}
+                <strong>Birth Time:</strong> {displayMatchData?.boyData?.birthTime}
               </p>
               <p>
                 <strong>Birth Place:</strong>{" "}
-                {matchData?.boyData?.birthplace ||
-                  matchData?.boyData?.birthPlace ||
+                {displayMatchData?.boyData?.birthplace ||
+                  displayMatchData?.boyData?.birthPlace ||
                   "-"}
               </p>
             </div>
             <div className="bg-pink-200 text-xs sm:text-md p-4 rounded-lg flex flex-col gap-1">
               <p>
-                <strong>Name:</strong> {matchData?.girlData?.name}
+                <strong>Name:</strong> {displayMatchData?.girlData?.name}
               </p>
               <p>
-                <strong>Birth Date:</strong> {matchData?.girlData?.dob}
+                <strong>Birth Date:</strong> {displayMatchData?.girlData?.dob}
               </p>
               <p>
-                <strong>Birth Time:</strong> {matchData?.girlData?.birthTime}
+                <strong>Birth Time:</strong> {displayMatchData?.girlData?.birthTime}
               </p>
               <p>
                 <strong>Birth Place:</strong>{" "}
-                {matchData?.girlData?.birthplace ||
-                  matchData?.girlData?.birthPlace ||
+                {displayMatchData?.girlData?.birthplace ||
+                  displayMatchData?.girlData?.birthPlace ||
                   "-"}
               </p>
             </div>

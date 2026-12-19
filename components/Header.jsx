@@ -59,6 +59,7 @@ export default function Header({ openSignInModal }) {
       }
     } finally {
       localStorage.removeItem("user");
+      localStorage.removeItem("kundli_milan_report");
       setUser(null);
 
       await client.clearStore();

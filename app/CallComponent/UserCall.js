@@ -12,16 +12,35 @@ import { gql } from "@apollo/client";
 
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL;
 
+const TURN_HOST = process.env.NEXT_PUBLIC_TURN_HOST;
+const TURN_PORT = process.env.NEXT_PUBLIC_TURN_PORT || "3478";
+
 const ICE_SERVERS = [
   {
-    urls: "stun:162.214.102.56:3478",
+    urls: `stun:${TURN_HOST}:${TURN_PORT}`,
   },
   {
-    urls: "turn:162.214.102.56:3478?transport=udp",
+    urls: `turn:${TURN_HOST}:${TURN_PORT}?transport=udp`,
     username: process.env.NEXT_PUBLIC_TURN_USERNAME,
     credential: process.env.NEXT_PUBLIC_TURN_CREDENTIAL,
   },
+  // {
+  //   urls: `turn:${TURN_HOST}:${TURN_PORT}?transport=tcp`,
+  //   username: process.env.NEXT_PUBLIC_TURN_USERNAME,
+  //   credential: process.env.NEXT_PUBLIC_TURN_CREDENTIAL,
+  // },
 ];
+
+// const ICE_SERVERS = [
+//   {
+//     urls: "stun:162.214.102.56:3478",
+//   },
+//   {
+//     urls: "turn:162.214.102.56:3478?transport=udp",
+//     username: process.env.NEXT_PUBLIC_TURN_USERNAME,
+//     credential: process.env.NEXT_PUBLIC_TURN_CREDENTIAL,
+//   },
+// ];
 
 const UPLOAD_CALL_RECORDING = gql`
   mutation UploadCallRecording(

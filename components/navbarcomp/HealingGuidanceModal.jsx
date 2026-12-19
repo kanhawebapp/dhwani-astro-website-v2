@@ -18,7 +18,7 @@ export default function HealingGuidanceModal({
         role="dialog"
         aria-modal="true"
         onClick={(e) => e.stopPropagation()}
-        className="relative grid w-full max-w-3xl overflow-hidden rounded-3xl bg-white shadow-2xl md:grid-cols-2 animate-[healingPopup_0.4s_ease-out]"
+        className="relative grid w-full max-w-3xl overflow-hidden rounded-3xl bg-white shadow-2xl md:grid-cols-1 animate-[healingPopup_0.4s_ease-out]"
       >
         {/* Cancel */}
         <button
@@ -31,7 +31,7 @@ export default function HealingGuidanceModal({
         </button>
 
         {/* Image */}
-        <div className="relative h-48 sm:h-64 md:h-full md:min-h-[420px]">
+        {/* <div className="relative h-48 sm:h-64 md:h-full md:min-h-[420px]">
           <Image
             src="/images/healing-guidance.webp"
             alt="Spiritual Healing"
@@ -40,7 +40,7 @@ export default function HealingGuidanceModal({
             sizes="(max-width: 768px) 100vw, 50vw"
             className="object-cover"
           />
-        </div>
+        </div> */}
 
         {/* Content */}
         <div className="flex flex-col justify-center p-5 sm:p-8">
