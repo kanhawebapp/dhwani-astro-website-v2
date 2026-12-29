@@ -129,6 +129,8 @@ export default function CallPage({ astro_Name, astroImage } = {}) {
   const [remainingTime, setRemainingTime] = useState(null);
   const [callStatus, setCallStatus] = useState("Connecting...");
   const [isReconnecting, setIsReconnecting] = useState(false);
+  const [retryAvailable, setRetryAvailable] = useState(false);
+  const [signalingSocket, setSignalingSocket] = useState(null);
   const [isMuted, setIsMuted] = useState(false);
   const [audioBlocked, setAudioBlocked] = useState(false);
   const [waveHeights, setWaveHeights] = useState(Array(20).fill(10));
@@ -494,6 +496,7 @@ export default function CallPage({ astro_Name, astroImage } = {}) {
       old.onicecandidateerror = null;
       old.onconnectionstatechange = null;
       old.oniceconnectionstatechange = null;
+      old.onicegatheringstatechange = null;
       old.close();
     }
 
@@ -559,8 +562,84 @@ export default function CallPage({ astro_Name, astroImage } = {}) {
   const markReconnecting = (message = "Waiting for astrologer to reconnect...") => {
     if (endingRef.current) return;
     pauseRecording();
-    setIsReconnecting(true);
+    setIsReconnecting(hasConnectedRef.current);
+    setRetryAvailable(true);
     setCallStatus(message);
+  };
+
+  // Report transport statistics without logging TURN credentials or SDP.
+  const logIceStats = async (peer, n) => {
+    if (!peer || !isCurrentNegotiation(n)) return;
+    try {
+      const stats = await peer.getStats();
+      if (!isCurrentNegotiation(n)) return;
+      const local = [];
+      const remote = [];
+      const pairs = [];
+      stats.forEach(report => {
+        if (report.type === "local-candidate") local.push(report.candidateType);
+        if (report.type === "remote-candidate") remote.push(report.candidateType);
+        if (report.type === "candidate-pair") {
+          pairs.push({
+            state: report.state,
+            nominated: report.nominated,
+            localType: stats.get(report.localCandidateId)?.candidateType,
+            remoteType: stats.get(report.remoteCandidateId)?.candidateType,
+            protocol: stats.get(report.localCandidateId)?.protocol,
+            requestsSent: report.requestsSent,
+            responsesReceived: report.responsesReceived,
+          });
+        }
+      });
+      console.log("[USER ICE DIAGNOSTICS]", {
+        roomId,
+        connectionState: peer.connectionState,
+        iceConnectionState: peer.iceConnectionState,
+        iceGatheringState: peer.iceGatheringState,
+        localCandidates: local,
+        remoteCandidates: remote,
+        pairs,
+        generated: n.generated,
+        sent: n.sent,
+        received: n.received,
+        added: n.added,
+      });
+    } catch (error) {
+      console.warn("[USER ICE STATS ERROR]", error);
+    }
+  };
+
+  const sendLocalCandidate = (n, activeSocket, candidate) => {
+    if (!isCurrentNegotiation(n)) return;
+    if (!activeSocket.connected || !n.answerReady) {
+      n.localCandidates.push(candidate);
+      return;
+    }
+
+    // Default contract is identical to the originally working mobile app.
+    // Extended signaling is opt-in only after both clients/server support it.
+    const payload = { room_id: roomId, candidate };
+    if (n.taggedSignaling) {
+      payload.negotiationId = n.id;
+      if (activeSessionRef.current?.sessionId) {
+        payload.sessionId = activeSessionRef.current.sessionId;
+      }
+    }
+    activeSocket.emit("ice-candidate", payload);
+    n.sent += 1;
+    console.log("[USER ICE SENT]", {
+      negotiationId: n.id,
+      type: candidate.type,
+      sdpMid: candidate.sdpMid,
+      sdpMLineIndex: candidate.sdpMLineIndex,
+      sent: n.sent,
+    });
+  };
+
+  const flushLocalCandidates = (n, activeSocket) => {
+    if (!isCurrentNegotiation(n) || !n.answerReady || !activeSocket.connected) return;
+    const candidates = n.localCandidates.splice(0);
+    for (const candidate of candidates) sendLocalCandidate(n, activeSocket, candidate);
   };
 
   // =====================================================
@@ -592,24 +671,45 @@ export default function CallPage({ astro_Name, astroImage } = {}) {
     };
 
     peer.onicecandidate = event => {
-      if (!event.candidate || !isCurrentNegotiation(n)) return;
-      const payload = {
-        room_id: roomId,
-        negotiationId: n.id,
-        sessionId: activeSessionRef.current?.sessionId,
-        candidate: event.candidate.toJSON(),
-      };
-      // Offer must be emitted before trickle ICE candidates.
-      if (!n.offerSent) {
-        n.localCandidates.push(payload);
-      } else if (activeSocket.connected) {
-        activeSocket.emit("ice-candidate", payload);
+      if (!isCurrentNegotiation(n)) return;
+      if (!event.candidate) {
+        console.log("[USER ICE GATHERING COMPLETE]", { generated: n.generated, sent: n.sent });
+        return;
       }
+      n.generated += 1;
+      console.log("[USER LOCAL ICE]", {
+        type: event.candidate.type,
+        protocol: event.candidate.protocol,
+        sdpMid: event.candidate.sdpMid,
+        sdpMLineIndex: event.candidate.sdpMLineIndex,
+        answerReady: n.answerReady,
+      });
+
+      // Wait for the app's SDP answer so ICE cannot race ahead of its
+      // setRemoteDescription. The original candidate payload shape is kept.
+      sendLocalCandidate(n, activeSocket, event.candidate);
     };
 
     peer.onicecandidateerror = event => {
       if (!isCurrentNegotiation(n)) return;
-      console.warn("[USER ICE ERROR]", event.errorCode, event.errorText);
+      console.warn("[USER ICE ERROR]", {
+        code: event.errorCode,
+        message: event.errorText,
+      });
+    };
+
+    peer.onicegatheringstatechange = () => {
+      if (isCurrentNegotiation(n)) {
+        console.log("[USER ICE GATHERING STATE]", peer.iceGatheringState);
+      }
+    };
+
+    peer.oniceconnectionstatechange = () => {
+      if (!isCurrentNegotiation(n)) return;
+      console.log("[USER ICE STATE]", peer.iceConnectionState);
+      if (["failed", "disconnected"].includes(peer.iceConnectionState)) {
+        void logIceStats(peer, n);
+      }
     };
 
     peer.onconnectionstatechange = () => {
@@ -622,11 +722,18 @@ export default function CallPage({ astro_Name, astroImage } = {}) {
         n.timeout = null;
         hasConnectedRef.current = true;
         setIsReconnecting(false);
+        setRetryAvailable(false);
         setCallStatus("Connected");
         void startOrResumeRecording(n.lifetime);
+        void logIceStats(peer, n);
       } else if (state === "failed" || state === "disconnected") {
-        // A mobile app being killed is not an explicit call termination.
-        markReconnecting();
+        // Keep the session and peer alive until a real new peer arrives or
+        // the user manually requests a new negotiation.
+        markReconnecting(hasConnectedRef.current
+          ? "Waiting for astrologer to reconnect..."
+          : "Audio connection interrupted. Retry if needed.");
+        void logIceStats(peer, n);
+        n.onConnectionLost?.();
       } else if (state === "connecting") {
         setCallStatus(hasConnectedRef.current ? "Reconnecting..." : "Connecting...");
       }
@@ -660,6 +767,7 @@ export default function CallPage({ astro_Name, astroImage } = {}) {
     endingRef.current = true;
     setIsReconnecting(false);
     setCallStatus("Call ended");
+    setRetryAvailable(false);
     const lifetime = lifetimeRef.current;
     loadRequestInfo();
 
@@ -711,6 +819,7 @@ export default function CallPage({ astro_Name, astroImage } = {}) {
     setRemainingTime(null);
     setIsMuted(false);
     setIsReconnecting(false);
+    setRetryAvailable(false);
     setCallStatus("Connecting...");
     setAstroData(readStorage("activeRequest"));
     loadRequestInfo();
@@ -727,32 +836,36 @@ export default function CallPage({ astro_Name, astroImage } = {}) {
   }, [roomId]);
 
   // =====================================================
-  // SOCKET SIGNALING & RESUME
+  // RESOLVE SOCKET ONCE, THEN ATTACH ROOM SIGNALING
   // =====================================================
 
   useEffect(() => {
+    if (!roomId) return;
+    const resolved = socket || dependenciesRef.current.connectSocket();
+    if (resolved) setSignalingSocket(resolved);
+    else setCallStatus("Socket unavailable");
+  }, [socket, roomId]);
+
+  useEffect(() => {
     const lifetime = lifetimeRef.current;
-    if (!roomId || !lifetime) return;
-    const activeSocket = socket || dependenciesRef.current.connectSocket();
-    if (!activeSocket) {
-      setCallStatus("Socket unavailable");
-      return;
-    }
+    const activeSocket = signalingSocket;
+    if (!roomId || !lifetime || !activeSocket) return;
+
     activeSocketRef.current = activeSocket;
     let disposed = false;
     let creatingOffer = false;
     let queuedJoin = null;
+    let deferredJoin = null;
     let lastPeerSocketId = null;
     let socketEpoch = 0;
     let offerEpoch = -1;
+    let forceNextJoin = false;
 
     const isLive = () => !disposed && isCurrent(lifetime);
     const matchesRoom = payload => {
       const incomingRoom = getRoom(payload);
-      // Existing legacy answer/peer_joined events may omit room_id.
       return incomingRoom == null || incomingRoom === roomId;
     };
-
     const matchesSession = payload =>
       !payload?.sessionId ||
       !activeSessionRef.current?.sessionId ||
@@ -767,76 +880,103 @@ export default function CallPage({ astro_Name, astroImage } = {}) {
     const onConnect = () => {
       if (!isLive()) return;
       socketEpoch += 1;
-      // Rejoin Socket.IO room on every transport reconnection. The backend
-      // must announce peer_joined to the offerer once both parties are ready.
-      if (hasAnsweredRef.current || hasConnectedRef.current) markReconnecting();
-      lastPeerSocketId = null;
+      // Signaling reconnect and media reconnect are different. Do not close
+      // an already connected media peer only because Socket.IO reconnects.
+      const n = negotiationRef.current;
+      if (n) flushLocalCandidates(n, activeSocket);
+      if (!pc.current || pc.current.connectionState !== "connected") {
+        setCallStatus(hasConnectedRef.current ? "Reconnecting..." : "Connecting...");
+      }
       joinExistingCall();
     };
 
     const onDisconnect = () => {
       if (!isLive()) return;
       socketEpoch += 1;
+      if (pc.current?.connectionState === "connected") {
+        console.log("[USER SIGNALING DISCONNECTED] Existing media still connected");
+        return;
+      }
+      // The in-flight peer can no longer finish reliable signaling.
+      forceNextJoin = true;
       resetPeerConnection();
       markReconnecting("Signaling disconnected. Reconnecting...");
     };
 
-    // Called when the astrologer joins or rejoins the SAME room.
     const handlePeerJoined = async (rawPayload = {}) => {
       const payload = rawPayload || {};
       if (!isLive() || !matchesRoom(payload) || !matchesSession(payload)) return;
       if (payload.role && !["astrologer", "astro"].includes(String(payload.role).toLowerCase())) return;
 
       const remoteSocketId = payload.socketId || null;
-      if (
-        remoteSocketId && remoteSocketId === lastPeerSocketId &&
-        pc.current && ["new", "connecting", "connected"].includes(pc.current.connectionState) &&
-        payload.force !== true
-      ) return;
+      const forced = forceNextJoin || payload.force === true;
+      const previous = pc.current;
+      const peerState = previous?.connectionState;
+      const newRemote = Boolean(remoteSocketId && lastPeerSocketId && remoteSocketId !== lastPeerSocketId);
+      const explicitRejoin = payload.isReconnect === true && Boolean(remoteSocketId && remoteSocketId !== lastPeerSocketId);
 
       if (creatingOffer) {
-        // Retain an actual new peer arrival that occurred during negotiation.
-        // Ignore same-peer/legacy duplicates while one offer is being built.
-        if ((remoteSocketId && remoteSocketId !== lastPeerSocketId) || payload.force === true || offerEpoch !== socketEpoch) queuedJoin = payload;
+        if (newRemote || forced || explicitRejoin || offerEpoch !== socketEpoch) queuedJoin = payload;
         return;
       }
 
+      // Legacy peer_joined can be emitted more than once. Never replace the
+      // first offer or a healthy connection merely because a duplicate arrives.
+      if (!forced && previous && ["new", "connecting", "connected"].includes(peerState)) {
+        if (!newRemote && !explicitRejoin) {
+          if (peerState === "connected" && !remoteSocketId) {
+            // A legacy app rejoining before ICE notices the disconnect:
+            // defer until actual transport loss, do not interrupt live audio.
+            deferredJoin = payload;
+          }
+          console.log("[USER DUPLICATE PEER JOIN IGNORED]", { roomId, peerState });
+          return;
+        }
+      }
+
+      forceNextJoin = false;
       creatingOffer = true;
       const epoch = socketEpoch;
       offerEpoch = epoch;
-      lastPeerSocketId = remoteSocketId;
-      const isResume = Boolean(pc.current || hasAnsweredRef.current || activeSessionRef.current);
-      if (isResume) markReconnecting("Reconnecting audio...");
-      else setCallStatus("Ringing...");
+      deferredJoin = null;
+      lastPeerSocketId = remoteSocketId || lastPeerSocketId;
+      // Only a successfully connected call is a resume. A DB ONGOING row
+      // and an SDP answer alone do not mean WebRTC ever connected.
+      const isResume = hasConnectedRef.current;
 
-      // Always discard the stale peer; the mobile app lost its WebRTC state.
+      setRetryAvailable(false);
+      setIsReconnecting(isResume);
+      setCallStatus(isResume ? "Reconnecting audio..." : "Connecting...");
       resetPeerConnection();
 
       let n;
       try {
-        let active = null;
-        try {
-          active = await restoreActiveCall(lifetime);
-        } catch (error) {
-          console.error("[RESTORE CALL API]", error);
-          if (isResume) {
-            if (isLive() && epoch === socketEpoch) markReconnecting("Unable to verify call. Waiting to retry...");
+        let active = activeSessionRef.current;
+        // Do not block a normal offer on GraphQL. On a genuine resume, check
+        // the existing session before renegotiating the original room.
+        if (isResume) {
+          try {
+            active = await restoreActiveCall(lifetime);
+          } catch (error) {
+            console.warn("[RESTORE CALL API]", error);
+            if (isLive() && epoch === socketEpoch) {
+              markReconnecting("Unable to verify call. Retry connection.");
+            }
             return;
           }
-          // Initial call may precede creation of the ONGOING database session.
+          if (!isLive() || !activeSocket.connected || epoch !== socketEpoch) return;
+          if (!active) {
+            setIsReconnecting(false);
+            setCallStatus("No ongoing call found");
+            return;
+          }
+          if (authoritativeExpiry(active)) {
+            setIsReconnecting(false);
+            setCallStatus("Call time expired; waiting for server");
+            return;
+          }
         }
         if (!isLive() || !activeSocket.connected || epoch !== socketEpoch) return;
-
-        if (isResume && !active) {
-          setIsReconnecting(false);
-          setCallStatus("No ongoing call found");
-          return;
-        }
-        if (authoritativeExpiry(active)) {
-          setIsReconnecting(false);
-          setCallStatus("Call time expired; waiting for server");
-          return;
-        }
 
         n = {
           id: globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`,
@@ -844,45 +984,60 @@ export default function CallPage({ astro_Name, astroImage } = {}) {
           peer: null,
           localCandidates: [],
           remoteCandidates: [],
-          offerSent: false,
+          answerReady: false,
           applyingAnswer: false,
           timeout: null,
+          generated: 0,
+          sent: 0,
+          received: 0,
+          added: 0,
+          // New protocol only when app and server explicitly advertise support.
+          taggedSignaling: payload.supportsNegotiationId === true,
+          onConnectionLost: () => {
+            if (!deferredJoin || !isLive()) return;
+            const next = deferredJoin;
+            deferredJoin = null;
+            void handlePeerJoined(next);
+          },
         };
         negotiationRef.current = n;
 
         const peer = await createPeer(n, activeSocket);
-        if (!isLive() || !isCurrentNegotiation(n) || !activeSocket.connected) return;
+        if (!isLive() || !isCurrentNegotiation(n) || !activeSocket.connected || epoch !== socketEpoch) return;
 
         const offer = await peer.createOffer({ offerToReceiveAudio: true });
         await peer.setLocalDescription(offer);
-        if (!isLive() || !isCurrentNegotiation(n) || !activeSocket.connected) return;
+        if (!isLive() || !isCurrentNegotiation(n) || !activeSocket.connected || epoch !== socketEpoch) return;
 
-        activeSocket.emit("offer", {
-          room_id: roomId,
-          sessionId: active?.sessionId,
+        // Keep the former working event format for existing mobile builds.
+        const offerPayload = { room_id: roomId, offer: peer.localDescription };
+        if (n.taggedSignaling) {
+          offerPayload.negotiationId = n.id;
+          offerPayload.isReconnect = isResume;
+          if (active?.sessionId) offerPayload.sessionId = active.sessionId;
+        }
+        activeSocket.emit("offer", offerPayload);
+
+        console.log("[USER OFFER SENT]", {
+          roomId,
           negotiationId: n.id,
-          isReconnect: isResume || Boolean(active && payload.isReconnect),
-          offer: peer.localDescription.toJSON(),
+          isResume,
+          taggedSignaling: n.taggedSignaling,
         });
-        n.offerSent = true;
-        for (const candidate of n.localCandidates) activeSocket.emit("ice-candidate", candidate);
-        n.localCandidates = [];
 
-        console.log("[USER FRESH OFFER SENT]", { roomId, negotiationId: n.id, isResume });
+        // Diagnostics only: never destroy a peer that is still checking ICE.
         n.timeout = setTimeout(() => {
           if (!isLive() || !isCurrentNegotiation(n) || peer.connectionState === "connected") return;
-          resetPeerConnection();
-          lastPeerSocketId = null;
-          markReconnecting("Audio reconnect timed out. Waiting to retry...");
-          // Reannounce presence; do not start another database session.
-          joinExistingCall();
-        }, 20000);
+          console.warn("[USER ICE STILL CONNECTING]", n.id);
+          void logIceStats(peer, n);
+          setRetryAvailable(true);
+          setCallStatus(isResume ? "Still reconnecting audio..." : "Still connecting audio...");
+        }, 30000);
       } catch (error) {
         if (!isLive()) return;
         console.error("[USER OFFER ERROR]", error);
         if (n && negotiationRef.current === n) resetPeerConnection();
-        lastPeerSocketId = null;
-        markReconnecting("Unable to connect audio. Waiting for astrologer...");
+        markReconnecting("Unable to connect audio. Retry connection.");
       } finally {
         creatingOffer = false;
         if (queuedJoin && isLive()) {
@@ -893,41 +1048,55 @@ export default function CallPage({ astro_Name, astroImage } = {}) {
       }
     };
 
+    const addCandidate = async (n, candidate) => {
+      if (!isLive() || !isCurrentNegotiation(n)) return;
+      try {
+        await n.peer.addIceCandidate(new RTCIceCandidate(candidate));
+        if (!isCurrentNegotiation(n)) return;
+        n.added += 1;
+        console.log("[USER REMOTE ICE ADDED]", {
+          negotiationId: n.id,
+          added: n.added,
+        });
+      } catch (error) {
+        console.warn("[USER REMOTE ICE ERROR]", error);
+      }
+    };
+
     const handleAnswer = async (payload = {}) => {
       const n = negotiationRef.current;
       if (!isLive() || !n || !matchesRoom(payload) || !matchesSession(payload)) return;
-
-      // Backward compatible with legacy app/server payloads. For reliable
-      // stale-signal rejection both sides must forward negotiationId.
       if (payload.negotiationId && payload.negotiationId !== n.id) return;
+      if (n.taggedSignaling && !payload.negotiationId) {
+        console.warn("[USER UNTAGGED ANSWER] Check signaling forwarding");
+        return;
+      }
       const peer = n.peer;
       if (!payload.answer || !peer || peer.signalingState !== "have-local-offer" || n.applyingAnswer) return;
+
       n.applyingAnswer = true;
       try {
         await peer.setRemoteDescription(new RTCSessionDescription(payload.answer));
         if (!isCurrentNegotiation(n) || !isLive()) return;
 
-        const queued = n.remoteCandidates.splice(0);
-        for (const candidate of queued) {
+        // The app has answered; send buffered candidates now, not during
+        // its asynchronous offer/remote-description setup.
+        n.answerReady = true;
+        flushLocalCandidates(n, activeSocket);
+        for (const candidate of n.remoteCandidates.splice(0)) {
           if (!isCurrentNegotiation(n)) return;
-          try {
-            await peer.addIceCandidate(new RTCIceCandidate(candidate));
-          } catch (error) {
-            console.warn("Unable to add queued remote ICE candidate", error);
-          }
+          await addCandidate(n, candidate);
         }
 
         const firstAnswer = !hasAnsweredRef.current;
         hasAnsweredRef.current = true;
-        // Initial session may become ONGOING only after the first answer.
-        try {
-          await restoreActiveCall(lifetime);
-        } catch (error) {
-          console.warn("Unable to refresh call timer", error);
-        }
-        if (!isCurrentNegotiation(n) || !isLive()) return;
         if (firstAnswer) initializeFirstTimer();
         console.log("[USER ANSWER ACCEPTED]", n.id);
+
+        // Timer restore must not delay SDP/ICE processing.
+        void restoreActiveCall(lifetime).catch(error => {
+          console.warn("[RESTORE CALL TIMER]", error);
+        });
       } catch (error) {
         if (isLive()) console.error("[USER ANSWER ERROR]", error);
       } finally {
@@ -938,17 +1107,45 @@ export default function CallPage({ astro_Name, astroImage } = {}) {
     const handleIceCandidate = async (payload = {}) => {
       const n = negotiationRef.current;
       if (!isLive() || !n || !matchesRoom(payload) || !matchesSession(payload) || !payload.candidate) return;
-      if (payload.negotiationId && payload.negotiationId !== n.id) return;
-
-      if (!n.peer?.remoteDescription) {
-        if (n.remoteCandidates.length < 256) n.remoteCandidates.push(payload.candidate);
+      if (payload.negotiationId && payload.negotiationId !== n.id) {
+        console.warn("[USER STALE ICE IGNORED]", payload.negotiationId);
         return;
       }
-      try {
-        if (isCurrentNegotiation(n)) await n.peer.addIceCandidate(new RTCIceCandidate(payload.candidate));
-      } catch (error) {
-        console.warn("[USER REMOTE ICE ERROR]", error);
+      if (n.taggedSignaling && !payload.negotiationId) {
+        console.warn("[USER UNTAGGED ICE] Check signaling forwarding");
+        return;
       }
+
+      let candidate = payload.candidate;
+      if (typeof candidate === "string") {
+        try { candidate = JSON.parse(candidate); }
+        catch {
+          candidate = {
+            candidate,
+            sdpMid: payload.sdpMid,
+            sdpMLineIndex: payload.sdpMLineIndex,
+          };
+        }
+      }
+      if (!candidate || typeof candidate.candidate !== "string") {
+        console.warn("[USER INVALID ICE PAYLOAD]");
+        return;
+      }
+
+      n.received += 1;
+      console.log("[USER REMOTE ICE RECEIVED]", {
+        negotiationId: n.id,
+        sdpMid: candidate.sdpMid,
+        sdpMLineIndex: candidate.sdpMLineIndex,
+        received: n.received,
+        remoteDescription: Boolean(n.peer?.remoteDescription),
+      });
+
+      if (!n.answerReady || !n.peer?.remoteDescription) {
+        if (n.remoteCandidates.length < 256) n.remoteCandidates.push(candidate);
+        return;
+      }
+      await addCandidate(n, candidate);
     };
 
     const onRemoteEnd = (payload = {}) => {
@@ -958,22 +1155,26 @@ export default function CallPage({ astro_Name, astroImage } = {}) {
 
     const onResumeFailed = (payload = {}) => {
       if (!isLive() || !matchesRoom(payload)) return;
+      setRetryAvailable(true);
       setCallStatus(payload.message || "Unable to resume call");
     };
 
     const retryJoin = () => {
-      if (!isLive()) return;
+      if (!isLive() || creatingOffer || pc.current?.connectionState === "connected") return;
+      forceNextJoin = true;
+      setRetryAvailable(false);
+      setCallStatus("Requesting audio connection...");
       if (!activeSocket.connected) {
         activeSocket.connect?.();
+        setRetryAvailable(true);
         return;
       }
-      lastPeerSocketId = null;
-      markReconnecting("Requesting audio reconnection...");
+      // Explicit user retry, not a periodic join loop. Wait for peer_joined.
       joinExistingCall();
+      setRetryAvailable(true);
     };
     retryJoinRef.current = retryJoin;
 
-    // Register BEFORE join_call so immediate peer notification is not lost.
     const handlers = [
       ["connect", onConnect],
       ["disconnect", onDisconnect],
@@ -990,17 +1191,16 @@ export default function CallPage({ astro_Name, astroImage } = {}) {
     return () => {
       disposed = true;
       queuedJoin = null;
+      deferredJoin = null;
       if (retryJoinRef.current === retryJoin) retryJoinRef.current = null;
       handlers.forEach(([name, fn]) => activeSocket.off(name, fn));
-      // Socket context may replace its connection; keep timer/mic/recording.
       if (activeSocketRef.current === activeSocket) {
         activeSocketRef.current = null;
         resetPeerConnection();
       }
     };
-    // The socket identity and room, not changing UI state, control listeners.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roomId, socket]);
+  }, [roomId, signalingSocket]);
 
   // =====================================================
   // DEADLINE-BASED TIMER: DOES NOT RESET/PAUSE ON RECONNECT
@@ -1123,16 +1323,18 @@ export default function CallPage({ astro_Name, astroImage } = {}) {
               </p>
             )}
 
-            {isReconnecting && (
+            {(isReconnecting || retryAvailable) && (
               <div className="text-sm text-yellow-300 text-center">
-                <p>Waiting for the astrologer to reconnect to this call.</p>
-                <button
-                  type="button"
-                  className="mt-2 underline"
-                  onClick={() => retryJoinRef.current?.()}
-                >
-                  Retry connection
-                </button>
+                {isReconnecting && <p>Waiting for the astrologer to reconnect to this call.</p>}
+                {retryAvailable && (
+                  <button
+                    type="button"
+                    className="mt-2 underline"
+                    onClick={() => retryJoinRef.current?.()}
+                  >
+                    Retry connection
+                  </button>
+                )}
               </div>
             )}
             {callStatus === "Connected" && audioBlocked && (
