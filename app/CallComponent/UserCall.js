@@ -7,7 +7,7 @@ import SocketContext from "@/app/context/socketContext";
 import Image from "next/image";
 import { useDispatch } from "react-redux";
 import { removeActiveRequest } from "@/app/redux/reducer/chat/sendRequestSlice";
-import { useMutation } from "@apollo/client/react";
+import { useMutation, useApolloClient } from "@apollo/client/react";
 import { gql } from "@apollo/client";
 
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL;
@@ -30,17 +30,6 @@ const ICE_SERVERS = [
   //   credential: process.env.NEXT_PUBLIC_TURN_CREDENTIAL,
   // },
 ];
-
-// const ICE_SERVERS = [
-//   {
-//     urls: "stun:162.214.102.56:3478",
-//   },
-//   {
-//     urls: "turn:162.214.102.56:3478?transport=udp",
-//     username: process.env.NEXT_PUBLIC_TURN_USERNAME,
-//     credential: process.env.NEXT_PUBLIC_TURN_CREDENTIAL,
-//   },
-// ];
 
 const UPLOAD_CALL_RECORDING = gql`
   mutation UploadCallRecording(
@@ -80,1175 +69,1013 @@ const UPLOAD_CALL_RECORDING = gql`
   }
 `;
 
-export default function CallPage(
-  room_Id,
-  astro_Name,
-  astroImage,
-  chattime,
-  user_Id,
-  astroid,
-  astro_price,
-  userIntakeId
-) {
+
+const GET_USER_ACTIVE_CHAT_CALL = gql`
+  query GetUserActiveChatCall {
+    getUserActiveChatCall {
+      success
+      message
+      data {
+        type
+        roomId
+        callId
+        sessionId
+        userId
+        astrologerId
+        startTime
+        endTime
+        remainingSeconds
+        timingAvailable
+        durationSource
+        isExpired
+      }
+    }
+  }
+`;
+
+function readStorage(key) {
+  try {
+    return JSON.parse(localStorage.getItem(key) || "null");
+  } catch {
+    return null;
+  }
+}
+
+function formatTime(seconds) {
+  if (seconds == null) return "--:--";
+  const value = Math.max(0, Math.floor(seconds));
+  return `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(value % 60).padStart(2, "0")}`;
+}
+
+function getRoom(payload) {
+  return payload?.room_id ?? payload?.roomId;
+}
+
+function positiveNumber(value) {
+  if (value == null || value === "") return null;
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? number : null;
+}
+
+export default function CallPage({ astro_Name, astroImage } = {}) {
   const dispatch = useDispatch();
-  const { roomId } = useParams();
+  const params = useParams();
+  const roomId = Array.isArray(params.roomId) ? params.roomId[0] : params.roomId;
   const router = useRouter();
-
   const { socket, connectSocket } = useContext(SocketContext);
+  const apollo = useApolloClient();
+  const [uploadRecording] = useMutation(UPLOAD_CALL_RECORDING);
 
-  // ========================================
-  // STATE
-  // ========================================
-
-  const [remainingTime, setRemainingTime] = useState(0);
+  const [remainingTime, setRemainingTime] = useState(null);
   const [callStatus, setCallStatus] = useState("Connecting...");
+  const [isReconnecting, setIsReconnecting] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
-  const [waveHeights, setWaveHeights] = useState(
-    Array(20).fill(10)
-  );
-  const [isRecording, setIsRecording] = useState(false);
+  const [audioBlocked, setAudioBlocked] = useState(false);
+  const [waveHeights, setWaveHeights] = useState(Array(20).fill(10));
   const [uploadStatus, setUploadStatus] = useState("");
   const [astroData, setAstroData] = useState(null);
 
-  // ========================================
-  // REFS
-  // ========================================
-
+  // CALL state survives replacement of the WebRTC peer.
   const pc = useRef(null);
   const remoteAudio = useRef(null);
   const localStream = useRef(null);
-
-  const pendingIceCandidatesRef = useRef([]);
-
-  const timerRef = useRef(null);
-  const statsIntervalRef = useRef(null);
-
-  const mediaRecorderRef = useRef(null);
-  const recordedChunksRef = useRef([]);
-  const isRecordingRef = useRef(false);
-  const callStartTimeRef = useRef(null);
-  const combinedStreamRef = useRef(null);
-  const recordingInitializedRef = useRef(false);
-
   const remoteStreamRef = useRef(null);
-  const callFullyConnectedRef = useRef(false);
+  const micPromiseRef = useRef(null);
+  const muteRef = useRef(false);
+  const activeSocketRef = useRef(null);
+  const retryJoinRef = useRef(null);
+  const negotiationRef = useRef(null);
+  const activeSessionRef = useRef(null);
+  const hasAnsweredRef = useRef(false);
+  const hasConnectedRef = useRef(false);
+  const initialTimerSetRef = useRef(false);
+  const callEndTimeRef = useRef(null);
+  const durationSourceRef = useRef("UNAVAILABLE");
+  const endingRef = useRef(false);
+  const lifetimeRef = useRef(null);
+  const callInfoRef = useRef({ astroId: "", astroName: "", userId: "" });
 
-  const callInfoRef = useRef({
-    astroId: "",
-    astroName: "",
-    userId: "",
-  });
+  // Keep a single mixed recording for this room, across renegotiations.
+  const recordingRef = useRef(null);
+  const startingRecorderRef = useRef(false);
 
-  // ========================================
-  // GRAPHQL
-  // ========================================
+  // Use the latest context helpers without restarting signaling on every render.
+  const dependenciesRef = useRef({});
+  dependenciesRef.current = { connectSocket, apollo, router, dispatch, uploadRecording };
 
-  const [
-    uploadRecording,
-    { loading: uploadLoading, error: uploadError },
-  ] = useMutation(UPLOAD_CALL_RECORDING);
+  const isCurrent = (lifetime) =>
+    Boolean(lifetime && lifetimeRef.current === lifetime && !endingRef.current);
 
-  // ========================================
-  // LOAD ASTROLOGER DATA SAFELY
-  // ========================================
+  const isCurrentNegotiation = (n) =>
+    isCurrent(n?.lifetime) && negotiationRef.current === n && pc.current === n.peer;
 
-  useEffect(() => {
-    try {
-      const stored = localStorage.getItem("activeRequest");
+  const loadRequestInfo = () => {
+    const request = readStorage(`call_request_${roomId}`) || {};
+    const activeRequest = readStorage("activeRequest") || {};
+    const storedUser = readStorage("user") || {};
 
-      setAstroData(stored ? JSON.parse(stored) : null);
-    } catch (error) {
-      console.error("Unable to read activeRequest:", error);
-      setAstroData(null);
-    }
-  }, []);
-
-  // ========================================
-  // ICE CANDIDATE QUEUE
-  // ========================================
-
-  const addRemoteIceCandidate = async (candidate) => {
-    if (!candidate) return;
-
-    const peer = pc.current;
-
-    if (!peer || !peer.remoteDescription) {
-      pendingIceCandidatesRef.current.push(candidate);
-
-      console.log("⏳ User ICE candidate queued");
-
-      return;
-    }
-
-    try {
-      if (peer.signalingState === "closed") return;
-
-      await peer.addIceCandidate(
-        new RTCIceCandidate(candidate)
-      );
-
-      console.log("✅ User remote ICE candidate added");
-    } catch (error) {
-      console.error("❌ User ICE candidate error:", error);
-    }
-  };
-
-  const flushPendingIceCandidates = async (peer) => {
-    if (!peer?.remoteDescription) return;
-
-    const candidates = [
-      ...pendingIceCandidatesRef.current,
-    ];
-
-    pendingIceCandidatesRef.current = [];
-
-    console.log(
-      "📦 Flushing user ICE candidates:",
-      candidates.length
-    );
-
-    for (const candidate of candidates) {
-      try {
-        if (peer.signalingState === "closed") break;
-
-        await peer.addIceCandidate(
-          new RTCIceCandidate(candidate)
-        );
-
-        console.log("✅ Queued user ICE candidate added");
-      } catch (error) {
-        console.error(
-          "❌ Failed to add queued user candidate:",
-          error
-        );
-      }
-    }
-  };
-
-  // ========================================
-  // ICE DIAGNOSTICS
-  // ========================================
-
-  const dumpIceStats = async (peer) => {
-    if (!peer) return;
-
-    try {
-      const stats = await peer.getStats();
-
-      stats.forEach((report) => {
-        if (report.type !== "candidate-pair") return;
-
-        const local = stats.get(report.localCandidateId);
-        const remote = stats.get(report.remoteCandidateId);
-
-        console.log("🔍 USER ICE CANDIDATE PAIR:", {
-          state: report.state,
-          nominated: report.nominated,
-          localType: local?.candidateType,
-          remoteType: remote?.candidateType,
-          localProtocol: local?.protocol,
-          remoteProtocol: remote?.protocol,
-          localAddress: local?.address,
-          localPort: local?.port,
-          remoteAddress: remote?.address,
-          remotePort: remote?.port,
-          requestsSent: report.requestsSent,
-          requestsReceived: report.requestsReceived,
-          responsesReceived: report.responsesReceived,
-          bytesSent: report.bytesSent,
-          bytesReceived: report.bytesReceived,
-          currentRoundTripTime: report.currentRoundTripTime,
-        });
-      });
-    } catch (error) {
-      console.error("ICE stats error:", error);
-    }
-  };
-
-  // ========================================
-  // RECORDING
-  // ========================================
-
-
-  const audioContextRef = useRef(null);
-const recordingDestinationRef = useRef(null);
-
-const startRecording = async () => {
-  try {
-    if (recordingInitializedRef.current) return;
-
-    if (!window.MediaRecorder) {
-      console.warn("MediaRecorder is not supported");
-      return;
-    }
-
-    if (!callFullyConnectedRef.current) return;
-
-    const local = localStream.current;
-
-    const remote =
-      remoteAudio.current?.srcObject ||
-      remoteStreamRef.current;
-
-    if (!local || !remote) {
-      console.warn("Local or remote audio stream is not ready");
-      return;
-    }
-
-    const localTracks = local.getAudioTracks().filter(
-      (track) => track.readyState === "live"
-    );
-
-    const remoteTracks = remote.getAudioTracks().filter(
-      (track) => track.readyState === "live"
-    );
-
-    if (!localTracks.length || !remoteTracks.length) {
-      console.warn("Both participant audio tracks are required");
-      return;
-    }
-
-    // Create AudioContext
-    const audioContext = new AudioContext();
-
-    audioContextRef.current = audioContext;
-
-    // Resume context if suspended
-    if (audioContext.state === "suspended") {
-      await audioContext.resume();
-    }
-
-    // Create mixed audio destination
-    const destination =
-      audioContext.createMediaStreamDestination();
-
-    recordingDestinationRef.current = destination;
-
-    // User microphone audio
-    const localStreamForRecording = new MediaStream(localTracks);
-
-    const localSource =
-      audioContext.createMediaStreamSource(
-        localStreamForRecording
-      );
-
-    // Astrologer remote audio
-    const remoteStreamForRecording = new MediaStream(
-      remoteTracks
-    );
-
-    const remoteSource =
-      audioContext.createMediaStreamSource(
-        remoteStreamForRecording
-      );
-
-    // Separate gain controls
-    const localGain = audioContext.createGain();
-    const remoteGain = audioContext.createGain();
-
-    localGain.gain.value = 1;
-    remoteGain.gain.value = 1;
-
-    // Mix both participants into one audio track
-    localSource.connect(localGain);
-    remoteSource.connect(remoteGain);
-
-    localGain.connect(destination);
-    remoteGain.connect(destination);
-
-    const combinedStream = destination.stream;
-
-    combinedStreamRef.current = combinedStream;
-
-    const mimeTypes = [
-      "audio/webm;codecs=opus",
-      "audio/webm",
-      "audio/ogg;codecs=opus",
-      "audio/mp4",
-    ];
-
-    const mimeType = mimeTypes.find((type) =>
-      MediaRecorder.isTypeSupported(type)
-    );
-
-    const mediaRecorder = new MediaRecorder(
-      combinedStream,
-      {
-        mimeType: mimeType || undefined,
-        audioBitsPerSecond: 128000,
-      }
-    );
-
-    mediaRecorderRef.current = mediaRecorder;
-
-    recordedChunksRef.current = [];
-
-    mediaRecorder.ondataavailable = (event) => {
-      if (event.data && event.data.size > 0) {
-        recordedChunksRef.current.push(event.data);
-      }
+    callInfoRef.current = {
+      astroId: activeSessionRef.current?.astrologerId ||
+        request.astro_id || callInfoRef.current.astroId || "",
+      astroName: activeRequest?.astrologer?.name ||
+        callInfoRef.current.astroName || "",
+      userId: activeSessionRef.current?.userId ||
+        request.user_id || storedUser.id || callInfoRef.current.userId || "",
     };
-
-    mediaRecorder.onstop = async () => {
-      console.log("Call recording stopped");
-
-      await sendRecordingToServer();
-
-      setIsRecording(false);
-
-      recordingInitializedRef.current = false;
-
-      // Release AudioContext
-      if (audioContextRef.current) {
-        await audioContextRef.current.close().catch(console.error);
-        audioContextRef.current = null;
-      }
-
-      recordingDestinationRef.current = null;
-    };
-
-    mediaRecorder.onerror = (error) => {
-      console.error("Recording error:", error);
-
-      setIsRecording(false);
-      recordingInitializedRef.current = false;
-
-      setUploadStatus("Recording error occurred");
-    };
-
-    mediaRecorder.start(1000);
-
-    isRecordingRef.current = true;
-    recordingInitializedRef.current = true;
-
-    setIsRecording(true);
-
-    callStartTimeRef.current = Date.now();
-
-    console.log("Recording started: User + Astrologer");
-  } catch (error) {
-    console.error("Failed to start recording:", error);
-
-    recordingInitializedRef.current = false;
-
-    setUploadStatus("Failed to start recording");
-  }
-};
-
-  const stopRecording = () => {
-  try {
-    const recorder = mediaRecorderRef.current;
-
-    if (recorder && recorder.state !== "inactive") {
-      recorder.stop();
+    if (recordingRef.current) {
+      recordingRef.current.info = { ...callInfoRef.current };
     }
-
-    isRecordingRef.current = false;
-    setIsRecording(false);
-
-    // Do not stop recording destination tracks here.
-    // MediaRecorder needs to finish processing its final data.
-
-  } catch (error) {
-    console.error("Error stopping recording:", error);
-  }
-};
-
-  const sendRecordingToServer = async () => {
-    try {
-      console.log("---------------------sendRecordingToServer--------------");
-      if (recordedChunksRef.current.length === 0) {
-        setUploadStatus("No recording data to upload");
-        return;
-      }
-
-      const mimeType =
-        mediaRecorderRef.current?.mimeType ||
-        "audio/webm";
-
-      const blob = new Blob(
-        recordedChunksRef.current,
-        { type: mimeType }
-      );
-
-      let userId = "";
-      let astroId = "";
-      let astroName = "";
-
-      try {
-        const user = JSON.parse(
-          localStorage.getItem("user") || "{}"
-        );
-
-        userId = user?.id || "";
-
-        astroId = callInfoRef.current.astroId || "";
-        astroName = callInfoRef.current.astroName || "";
-      } catch (error) {
-        console.warn(
-          "Could not read recording user details:",
-          error
-        );
-      }
-
-      const timestamp = new Date()
-        .toISOString()
-        .replace(/[:.]/g, "-");
-
-      const filename = `call-${roomId}-${timestamp}.webm`;
-
-      const file = new File([blob], filename, {
-        type: mimeType,
-      });
-
-      const duration = callStartTimeRef.current
-        ? Math.floor(
-            (Date.now() - callStartTimeRef.current) / 1000
-          )
-        : 0;
-
-      const { data, errors } = await uploadRecording({
-        variables: {
-          recording: file,
-          roomId: roomId,
-          astroId: astroId || "",
-          astroName: astroName || "",
-          userId: userId || "",
-          duration,
-          callType: "audio",
-        },
-      });
-
-      if (errors?.length) {
-        throw new Error(
-          errors[0]?.message || "Failed to upload recording"
-        );
-      }
-
-      if (data?.uploadCallRecording?.success) {
-        setUploadStatus("Recording uploaded successfully");
-      } else {
-        setUploadStatus(
-          data?.uploadCallRecording?.message ||
-            "Recording upload failed"
-        );
-      }
-
-      recordedChunksRef.current = [];
-    } catch (error) {
-      console.error(
-        "Failed to send recording:",
-        error
-      );
-
-      setUploadStatus(`Upload error: ${error.message}`);
-      recordedChunksRef.current = [];
-    }
+    return request;
   };
 
-  // ========================================
-  // CREATE PEER CONNECTION
-  // ========================================
+  // =====================================================
+  // RESTORE SERVER SESSION AND REMAINING TIME
+  // =====================================================
 
-  const createPeer = async (activeSocket) => {
-    if (pc.current) {
-      return pc.current;
-    }
-
-    console.log("🔗 Creating user peer connection");
-
-    const peer = new RTCPeerConnection({
-      iceServers: ICE_SERVERS,
-      iceTransportPolicy: "relay",
+  const restoreActiveCall = async (lifetime) => {
+    const { data } = await dependenciesRef.current.apollo.query({
+      query: GET_USER_ACTIVE_CHAT_CALL,
+      fetchPolicy: "network-only",
     });
 
-    pc.current = peer;
+    if (!isCurrent(lifetime)) return null;
 
-    // ----------------------------------------
-    // MICROPHONE
-    // ----------------------------------------
-
-    try {
-      localStream.current =
-        await navigator.mediaDevices.getUserMedia({
-          audio: {
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true,
-            sampleRate: 48000,
-          },
-        });
-
-      console.log(
-        "🎤 User microphone initialized:",
-        localStream.current.getAudioTracks().length
-      );
-
-      localStream.current.getTracks().forEach((track) => {
-        peer.addTrack(track, localStream.current);
-
-        console.log(
-          "➕ User local track added:",
-          track.kind,
-          track.readyState
-        );
-      });
-    } catch (error) {
-      console.error("❌ User microphone access error:", error);
-
-      setCallStatus("Mic Error");
-
-      peer.close();
-      pc.current = null;
-
-      throw error;
+    const response = data?.getUserActiveChatCall;
+    if (!response?.success) {
+      throw new Error(response?.message || "Unable to verify active call");
     }
 
-    // ----------------------------------------
-    // REMOTE AUDIO
-    // ----------------------------------------
+    const active = response.data;
+    if (
+      !active ||
+      active.type !== "CALL" ||
+      (active.roomId !== roomId && active.callId !== roomId)
+    ) {
+      return null;
+    }
 
-    peer.ontrack = async (event) => {
-      console.log("🎧 User received remote audio track");
+    // Never attach this page to a different database session.
+    if (
+      activeSessionRef.current &&
+      activeSessionRef.current.sessionId !== active.sessionId
+    ) {
+      throw new Error("Active call session changed");
+    }
 
-      const remoteStream = event.streams?.[0];
+    activeSessionRef.current = active;
+    loadRequestInfo();
 
-      if (!remoteStream) {
-        console.warn("Remote stream not available");
+    if (
+      active.timingAvailable &&
+      active.remainingSeconds != null &&
+      Number.isFinite(Number(active.remainingSeconds))
+    ) {
+      const remaining = Math.max(0, Number(active.remainingSeconds));
+      const source = active.durationSource || "UNAVAILABLE";
+
+      // Server-reported remainingSeconds avoids relying on browser/server
+      // wall-clock synchronization. A small network delay is possible.
+      callEndTimeRef.current = Date.now() + remaining * 1000;
+      durationSourceRef.current = source;
+      initialTimerSetRef.current = true;
+      setRemainingTime(Math.ceil(remaining));
+    }
+    // If the API temporarily cannot calculate duration, keep the previous
+    // deadline, rather than resetting the call to maximum_time.
+
+    console.log("[RESTORE ACTIVE CALL]", {
+      roomId,
+      sessionId: active.sessionId,
+      remainingSeconds: active.remainingSeconds,
+      durationSource: active.durationSource,
+    });
+
+    return active;
+  };
+
+  // For the very first accepted answer only, keep the previous localStorage
+  // fallback. It is never used to reset a resumed call.
+  const initializeFirstTimer = () => {
+    if (initialTimerSetRef.current || activeSessionRef.current) return;
+    initialTimerSetRef.current = true;
+    const request = loadRequestInfo();
+    const minutes = positiveNumber(request.maximum_time);
+    if (minutes === null) return;
+    const seconds = Math.floor(minutes * 60);
+    callEndTimeRef.current = Date.now() + seconds * 1000;
+    durationSourceRef.current = "LOCAL_ESTIMATE";
+    setRemainingTime(seconds);
+  };
+
+  const authoritativeExpiry = (active) =>
+    active?.timingAvailable &&
+    active.durationSource === "REDIS" &&
+    active.isExpired === true;
+
+  // =====================================================
+  // AUDIO RECORDING
+  // =====================================================
+
+  const pauseRecording = () => {
+    const record = recordingRef.current;
+    if (!record) return;
+    if (record.recorder.state === "recording") {
+      try {
+        record.recorder.pause();
+      } catch (error) {
+        console.warn("Unable to pause recording", error);
+      }
+    }
+    if (record.segmentStart != null) {
+      record.activeMs += Date.now() - record.segmentStart;
+      record.segmentStart = null;
+    }
+  };
+
+  const replaceRecordingSource = (record, kind, stream) => {
+    const sourceKey = kind + "Source";
+    const streamKey = kind + "Stream";
+    if (record[streamKey] === stream && record[sourceKey]) return;
+    try {
+      record[sourceKey]?.disconnect();
+    } catch {}
+    record[sourceKey] = null;
+    record[streamKey] = null;
+
+    const tracks = stream?.getAudioTracks().filter(t => t.readyState === "live");
+    if (!tracks?.length || record.context.state === "closed") return;
+
+    const source = record.context.createMediaStreamSource(new MediaStream(tracks));
+    source.connect(record.destination);
+    record[sourceKey] = source;
+    record[streamKey] = stream;
+  };
+
+  const startOrResumeRecording = async (lifetime) => {
+    const local = localStream.current;
+    const remote = remoteStreamRef.current;
+
+    if (
+      !isCurrent(lifetime) ||
+      pc.current?.connectionState !== "connected" ||
+      !local?.getAudioTracks().some(t => t.readyState === "live") ||
+      !remote?.getAudioTracks().some(t => t.readyState === "live")
+    ) return;
+
+    const existing = recordingRef.current;
+
+    if (existing) {
+      // The app's new peer delivers a different remote MediaStream. Replace
+      // only input sources; preserve recorder, mixed output and previous chunks.
+      try {
+        replaceRecordingSource(existing, "local", local);
+        replaceRecordingSource(existing, "remote", remote);
+        if (existing.recorder.state === "paused") existing.recorder.resume();
+        if (existing.recorder.state === "recording" && existing.segmentStart == null) {
+          existing.segmentStart = Date.now();
+        }
+      } catch (error) {
+        console.error("Unable to resume recording", error);
+      }
+      return;
+    }
+    if (startingRecorderRef.current || !window.MediaRecorder) return;
+    startingRecorderRef.current = true;
+
+    let context;
+    try {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextClass) return;
+      context = new AudioContextClass();
+      if (context.state === "suspended") await context.resume();
+
+      // State may have changed while awaiting the audio context.
+      if (
+        !isCurrent(lifetime) ||
+        pc.current?.connectionState !== "connected" ||
+        local !== localStream.current ||
+        remote !== remoteStreamRef.current
+      ) {
+        await context.close();
         return;
       }
 
-      remoteStreamRef.current = remoteStream;
+      const destination = context.createMediaStreamDestination();
+      const mimeType = [
+        "audio/webm;codecs=opus",
+        "audio/webm",
+        "audio/ogg;codecs=opus",
+        "audio/mp4",
+      ].find(type => MediaRecorder.isTypeSupported(type));
 
-      if (remoteAudio.current) {
-        remoteAudio.current.srcObject = remoteStream;
-        remoteAudio.current.volume = 1;
-        remoteAudio.current.muted = false;
-
-        try {
-          await remoteAudio.current.play();
-
-          console.log("🔊 User remote audio playback started");
-        } catch (error) {
-          console.error("Autoplay blocked:", error);
-        }
-      }
-
-      // Do not set Connected here.
-      // Wait for the peer connection state.
-    };
-
-    // ----------------------------------------
-    // LOCAL ICE CANDIDATES
-    // ----------------------------------------
-
-    peer.onicecandidate = (event) => {
-      if (event.candidate) {
-        console.log("📤 USER LOCAL ICE:", {
-          type: event.candidate.type,
-          protocol: event.candidate.protocol,
-          address: event.candidate.address,
-          port: event.candidate.port,
-        });
-
-        if (activeSocket?.connected) {
-          activeSocket.emit("ice-candidate", {
-            room_id: roomId,
-            candidate: event.candidate,
-          });
-        } else {
-          console.error(
-            "❌ Socket disconnected; user ICE candidate not sent"
-          );
-        }
-      } else {
-        console.log("✅ User ICE gathering completed");
-      }
-    };
-
-    // ----------------------------------------
-    // ICE CANDIDATE ERRORS
-    // ----------------------------------------
-
-    peer.onicecandidateerror = (event) => {
-      console.error("❌ USER ICE CANDIDATE ERROR:", {
-        address: event.address,
-        port: event.port,
-        url: event.url,
-        errorCode: event.errorCode,
-        errorText: event.errorText,
+      const recorder = new MediaRecorder(destination.stream, {
+        ...(mimeType ? { mimeType } : {}),
+        audioBitsPerSecond: 128000,
       });
-    };
 
-    // ----------------------------------------
-    // ICE CONNECTION STATE
-    // ----------------------------------------
+      let resolveFinished;
+      const finished = new Promise(resolve => { resolveFinished = resolve; });
+      const record = {
+        context, destination, recorder, finished,
+        localSource: null, remoteSource: null,
+        localStream: null, remoteStream: null,
+        chunks: [], activeMs: 0, segmentStart: null,
+        info: { ...callInfoRef.current },
+      };
 
-    peer.oniceconnectionstatechange = () => {
-      const state = peer.iceConnectionState;
+      replaceRecordingSource(record, "local", local);
+      replaceRecordingSource(record, "remote", remote);
 
-      console.log("🧊 USER ICE STATE:", state);
+      recorder.ondataavailable = event => {
+        if (event.data?.size) record.chunks.push(event.data);
+      };
 
-      if (
-        state === "connected" ||
-        state === "completed"
-      ) {
-        console.log("✅ User ICE connection established");
-      }
+      recorder.onstop = async () => {
+        // Capture metadata before navigating away; upload exactly one file
+        // from this recording, not a new file on each reconnect.
+        const info = { ...record.info };
+        try {
+          record.localSource?.disconnect();
+          record.remoteSource?.disconnect();
+          destination.stream.getTracks().forEach(track => track.stop());
+          if (context.state !== "closed") await context.close();
 
-      if (state === "failed") {
-        console.error("❌ User ICE connection failed");
+          if (!record.chunks.length) return;
+          const mime = recorder.mimeType || "audio/webm";
+          const extension = mime.includes("ogg") ? "ogg" : mime.includes("mp4") ? "m4a" : "webm";
+          const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+          const blob = new Blob(record.chunks, { type: mime });
+          const file = new File([blob], `call-${roomId}-${stamp}.${extension}`, { type: mime });
 
-        dumpIceStats(peer);
-      }
-
-      if (state === "disconnected") {
-        console.warn("⚠️ User ICE disconnected");
-      }
-    };
-
-    // ----------------------------------------
-    // PEER CONNECTION STATE
-    // ----------------------------------------
-
-    peer.onconnectionstatechange = () => {
-      const state = peer.connectionState;
-
-      console.log("🔥 USER PEER CONNECTION STATE:", state);
-
-      if (state === "connected") {
-        console.log("🎉 User WebRTC connected");
-
-        callFullyConnectedRef.current = true;
-        setCallStatus("Connected");
-
-        setTimeout(() => {
-          if (
-            peer.connectionState === "connected" &&
-            !recordingInitializedRef.current
-          ) {
-            startRecording();
+          if (lifetimeRef.current === lifetime) setUploadStatus("Uploading call recording...");
+          const { data } = await dependenciesRef.current.uploadRecording({
+            variables: {
+              recording: file,
+              roomId,
+              astroId: info.astroId,
+              astroName: info.astroName,
+              userId: info.userId,
+              duration: Math.floor(record.activeMs / 1000),
+              callType: "audio",
+            },
+          });
+          if (!data?.uploadCallRecording?.success) {
+            throw new Error(data?.uploadCallRecording?.message || "Recording upload failed");
           }
-        }, 1500);
+          if (lifetimeRef.current === lifetime) setUploadStatus("Recording uploaded successfully");
+        } catch (error) {
+          console.error("Call recording upload failed", error);
+          if (lifetimeRef.current === lifetime) setUploadStatus("Recording upload failed");
+        } finally {
+          if (recordingRef.current === record) recordingRef.current = null;
+          resolveFinished();
+        }
+      };
+
+      recorder.onerror = event => {
+        console.error("MediaRecorder error", event.error || event);
+        if (lifetimeRef.current === lifetime) setUploadStatus("Recording error occurred");
+      };
+
+      recorder.start(1000);
+      record.segmentStart = Date.now();
+      recordingRef.current = record;
+      console.log("[CALL RECORDING STARTED]", roomId);
+    } catch (error) {
+      console.error("Unable to start recording", error);
+      if (context && context.state !== "closed") await context.close().catch(() => {});
+    } finally {
+      startingRecorderRef.current = false;
+      if (
+        !recordingRef.current &&
+        isCurrent(lifetime) &&
+        pc.current?.connectionState === "connected" &&
+        remote !== remoteStreamRef.current
+      ) {
+        queueMicrotask(() => void startOrResumeRecording(lifetime));
       }
-
-      if (state === "failed") {
-        console.error("❌ User WebRTC connection failed");
-
-        callFullyConnectedRef.current = false;
-        setCallStatus("Connection Failed");
-
-        dumpIceStats(peer);
-      }
-
-      if (state === "disconnected") {
-        console.warn("⚠️ User WebRTC disconnected");
-      }
-    };
-
-    // ----------------------------------------
-    // SIGNALING STATE
-    // ----------------------------------------
-
-    peer.onsignalingstatechange = () => {
-      console.log(
-        "📡 USER SIGNALING STATE:",
-        peer.signalingState
-      );
-    };
-
-    // ----------------------------------------
-    // ICE GATHERING STATE
-    // ----------------------------------------
-
-    peer.onicegatheringstatechange = () => {
-      console.log(
-        "🧊 USER ICE GATHERING STATE:",
-        peer.iceGatheringState
-      );
-    };
-
-    return peer;
+    }
   };
 
-  // ========================================
-  // CLEANUP
-  // ========================================
-
-  const cleanup = () => {
-    console.log("🧹 Cleaning up user WebRTC call");
-
-    callFullyConnectedRef.current = false;
-
-    pendingIceCandidatesRef.current = [];
-
-    // Stop recording.
-    if (
-      mediaRecorderRef.current &&
-      mediaRecorderRef.current.state !== "inactive"
-    ) {
+  const stopRecording = () => {
+    const record = recordingRef.current;
+    if (!record) return Promise.resolve();
+    if (record.segmentStart != null) {
+      record.activeMs += Date.now() - record.segmentStart;
+      record.segmentStart = null;
+    }
+    if (record.recorder.state !== "inactive") {
       try {
-        mediaRecorderRef.current.stop();
+        record.recorder.stop();
       } catch (error) {
-        console.error("Recorder cleanup error:", error);
+        console.error("Unable to stop recording", error);
+        return Promise.resolve();
       }
     }
+    return record.finished;
+  };
 
-    isRecordingRef.current = false;
+  // =====================================================
+  // WEBRTC RESET: ONLY TRANSPORT, NEVER END THE SESSION
+  // =====================================================
 
-    // Clear stats.
-    if (statsIntervalRef.current) {
-      clearInterval(statsIntervalRef.current);
-      statsIntervalRef.current = null;
+  const resetPeerConnection = () => {
+    const old = pc.current;
+    const previousNegotiation = negotiationRef.current;
+    negotiationRef.current = null;
+    pc.current = null;
+    if (previousNegotiation?.timeout) clearTimeout(previousNegotiation.timeout);
+
+    pauseRecording();
+
+    if (old) {
+      old.ontrack = null;
+      old.onicecandidate = null;
+      old.onicecandidateerror = null;
+      old.onconnectionstatechange = null;
+      old.oniceconnectionstatechange = null;
+      old.close();
     }
 
-    // Clear timer.
-    if (timerRef.current) {
-      clearInterval(timerRef.current);
-      timerRef.current = null;
+    remoteStreamRef.current = null;
+    if (recordingRef.current) {
+      try {
+        replaceRecordingSource(recordingRef.current, "remote", null);
+      } catch {}
     }
-
-    // Close peer connection.
-    if (pc.current) {
-      pc.current.ontrack = null;
-      pc.current.onicecandidate = null;
-      pc.current.onicecandidateerror = null;
-      pc.current.oniceconnectionstatechange = null;
-      pc.current.onconnectionstatechange = null;
-
-      pc.current.close();
-      pc.current = null;
-    }
-
-    // Stop local microphone.
-    if (localStream.current) {
-      localStream.current.getTracks().forEach((track) => {
-        track.stop();
-      });
-
-      localStream.current = null;
-    }
-
-    // Stop combined recording stream.
-    if (combinedStreamRef.current) {
-      combinedStreamRef.current
-        .getTracks()
-        .forEach((track) => track.stop());
-
-      combinedStreamRef.current = null;
-    }
-
-    // Clear remote audio.
     if (remoteAudio.current) {
       remoteAudio.current.pause();
       remoteAudio.current.srcObject = null;
     }
-
-    remoteStreamRef.current = null;
-
-    recordingInitializedRef.current = false;
-
-    setIsRecording(false);
-    setIsMuted(false);
+    // Do not stop the microphone, clear callEndTimeRef, remove Redux request,
+    // create another call, upload recording or emit call_ended_by_user here.
   };
 
-  // ========================================
-  // SOCKET EVENTS AND CALL SETUP
-  // ========================================
+  const getMicrophone = async (lifetime) => {
+    const existing = localStream.current;
+    if (existing?.getAudioTracks().some(track => track.readyState === "live")) {
+      return existing;
+    }
+
+    if (!micPromiseRef.current) {
+      existing?.getTracks().forEach(track => track.stop());
+      localStream.current = null;
+      const pending = navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          sampleRate: 48000,
+        },
+      });
+      micPromiseRef.current = pending;
+    }
+    const pending = micPromiseRef.current;
+    try {
+      const stream = await pending;
+      if (!isCurrent(lifetime)) {
+        stream.getTracks().forEach(track => track.stop());
+        throw new Error("Call closed while accessing microphone");
+      }
+      stream.getAudioTracks().forEach(track => { track.enabled = !muteRef.current; });
+      localStream.current = stream;
+      return stream;
+    } finally {
+      if (micPromiseRef.current === pending) micPromiseRef.current = null;
+    }
+  };
+
+  const playRemoteAudio = async () => {
+    try {
+      if (!remoteAudio.current?.srcObject) return;
+      await remoteAudio.current.play();
+      setAudioBlocked(false);
+    } catch (error) {
+      console.warn("Remote audio playback blocked", error);
+      setAudioBlocked(true);
+    }
+  };
+
+  const markReconnecting = (message = "Waiting for astrologer to reconnect...") => {
+    if (endingRef.current) return;
+    pauseRecording();
+    setIsReconnecting(true);
+    setCallStatus(message);
+  };
+
+  // =====================================================
+  // CREATE A FRESH PEER FOR EACH OFFER
+  // =====================================================
+
+  const createPeer = async (n, activeSocket) => {
+    const peer = new RTCPeerConnection({
+      iceServers: ICE_SERVERS,
+      iceTransportPolicy: "relay",
+    });
+    n.peer = peer;
+    pc.current = peer;
+
+    peer.ontrack = event => {
+      if (!isCurrentNegotiation(n)) return;
+      const remote = event.streams?.[0] || new MediaStream([event.track]);
+      remoteStreamRef.current = remote;
+
+      if (remoteAudio.current) {
+        remoteAudio.current.srcObject = remote;
+        remoteAudio.current.muted = false;
+        remoteAudio.current.volume = 1;
+        void playRemoteAudio();
+      }
+      if (peer.connectionState === "connected") {
+        void startOrResumeRecording(n.lifetime);
+      }
+    };
+
+    peer.onicecandidate = event => {
+      if (!event.candidate || !isCurrentNegotiation(n)) return;
+      const payload = {
+        room_id: roomId,
+        negotiationId: n.id,
+        sessionId: activeSessionRef.current?.sessionId,
+        candidate: event.candidate.toJSON(),
+      };
+      // Offer must be emitted before trickle ICE candidates.
+      if (!n.offerSent) {
+        n.localCandidates.push(payload);
+      } else if (activeSocket.connected) {
+        activeSocket.emit("ice-candidate", payload);
+      }
+    };
+
+    peer.onicecandidateerror = event => {
+      if (!isCurrentNegotiation(n)) return;
+      console.warn("[USER ICE ERROR]", event.errorCode, event.errorText);
+    };
+
+    peer.onconnectionstatechange = () => {
+      if (!isCurrentNegotiation(n)) return;
+      const state = peer.connectionState;
+      console.log("[USER CALL PEER STATE]", state, n.id);
+
+      if (state === "connected") {
+        if (n.timeout) clearTimeout(n.timeout);
+        n.timeout = null;
+        hasConnectedRef.current = true;
+        setIsReconnecting(false);
+        setCallStatus("Connected");
+        void startOrResumeRecording(n.lifetime);
+      } else if (state === "failed" || state === "disconnected") {
+        // A mobile app being killed is not an explicit call termination.
+        markReconnecting();
+      } else if (state === "connecting") {
+        setCallStatus(hasConnectedRef.current ? "Reconnecting..." : "Connecting...");
+      }
+    };
+
+    const stream = await getMicrophone(n.lifetime);
+    if (!isCurrentNegotiation(n)) {
+      peer.close();
+      throw new Error("Peer replaced while accessing microphone");
+    }
+    stream.getAudioTracks().forEach(track => peer.addTrack(track, stream));
+    return peer;
+  };
+
+  // =====================================================
+  // FINAL CALL CLEANUP (ONLY FOR END OR UNMOUNT)
+  // =====================================================
+
+  const releaseMedia = () => {
+    const recordingFinished = stopRecording();
+    recordingRef.current = null;
+    resetPeerConnection();
+    localStream.current?.getTracks().forEach(track => track.stop());
+    localStream.current = null;
+    micPromiseRef.current = null;
+    return recordingFinished;
+  };
+
+  const finishCall = async ({ notifyServer = false } = {}) => {
+    if (endingRef.current) return;
+    endingRef.current = true;
+    setIsReconnecting(false);
+    setCallStatus("Call ended");
+    const lifetime = lifetimeRef.current;
+    loadRequestInfo();
+
+    if (notifyServer) {
+      const activeSocket = activeSocketRef.current;
+      if (activeSocket) {
+        // Socket.IO buffers an explicit end event while temporarily offline.
+        // The backend must validate and finalize room/session idempotently.
+        activeSocket.emit("call_ended_by_user", {
+          room_id: roomId,
+          astro_id: callInfoRef.current.astroId,
+          sessionId: activeSessionRef.current?.sessionId,
+        });
+      } else {
+        console.warn("No socket available to notify server of call end");
+      }
+    }
+
+    callEndTimeRef.current = null;
+
+    // Release microphone immediately; let final recorder data upload before
+    // normal navigation (best effort if the browser itself is killed).
+    await releaseMedia();
+    if (lifetimeRef.current !== lifetime) return;
+    dependenciesRef.current.dispatch(removeActiveRequest(roomId));
+    dependenciesRef.current.router.push("/astrologer/call");
+  };
+
+  const handleEndCall = () => { void finishCall({ notifyServer: true }); };
+
+  // =====================================================
+  // ROOM LIFETIME: INDEPENDENT FROM SOCKET/PEER REPLACEMENT
+  // =====================================================
 
   useEffect(() => {
-    let activeSocket = socket;
+    if (!roomId) return;
+    const lifetime = {};
+    lifetimeRef.current = lifetime;
+    endingRef.current = false;
+    hasAnsweredRef.current = false;
+    hasConnectedRef.current = false;
+    activeSessionRef.current = null;
+    initialTimerSetRef.current = false;
+    callEndTimeRef.current = null;
+    durationSourceRef.current = "UNAVAILABLE";
+    muteRef.current = false;
+    callInfoRef.current = { astroId: "", astroName: "", userId: "" };
+    setUploadStatus("");
+    setRemainingTime(null);
+    setIsMuted(false);
+    setIsReconnecting(false);
+    setCallStatus("Connecting...");
+    setAstroData(readStorage("activeRequest"));
+    loadRequestInfo();
 
-    if (!activeSocket?.connected) {
-      activeSocket = connectSocket();
-    }
+    return () => {
+      // Navigation/unmount releases local resources, but is not a backend END.
+      if (lifetimeRef.current === lifetime) {
+        lifetimeRef.current = null;
+        void releaseMedia();
+      }
+    };
+    // Room identity is the lifetime boundary.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roomId]);
 
+  // =====================================================
+  // SOCKET SIGNALING & RESUME
+  // =====================================================
+
+  useEffect(() => {
+    const lifetime = lifetimeRef.current;
+    if (!roomId || !lifetime) return;
+    const activeSocket = socket || dependenciesRef.current.connectSocket();
     if (!activeSocket) {
-      console.error("❌ Socket not available");
+      setCallStatus("Socket unavailable");
       return;
     }
-
+    activeSocketRef.current = activeSocket;
     let disposed = false;
     let creatingOffer = false;
+    let queuedJoin = null;
+    let lastPeerSocketId = null;
+    let socketEpoch = 0;
+    let offerEpoch = -1;
 
-    // Clear stale candidates at the beginning of a new call.
-    pendingIceCandidatesRef.current = [];
+    const isLive = () => !disposed && isCurrent(lifetime);
+    const matchesRoom = payload => {
+      const incomingRoom = getRoom(payload);
+      // Existing legacy answer/peer_joined events may omit room_id.
+      return incomingRoom == null || incomingRoom === roomId;
+    };
 
-    // ----------------------------------------
-    // PEER JOINED
-    // ----------------------------------------
+    const matchesSession = payload =>
+      !payload?.sessionId ||
+      !activeSessionRef.current?.sessionId ||
+      payload.sessionId === activeSessionRef.current.sessionId;
 
-    const handlePeerJoined = async () => {
-      if (disposed || creatingOffer) return;
+    const joinExistingCall = () => {
+      if (!isLive() || !activeSocket.connected) return;
+      activeSocket.emit("join_call", { roomId });
+      console.log("[USER JOIN CALL ROOM]", roomId, activeSocket.id);
+    };
+
+    const onConnect = () => {
+      if (!isLive()) return;
+      socketEpoch += 1;
+      // Rejoin Socket.IO room on every transport reconnection. The backend
+      // must announce peer_joined to the offerer once both parties are ready.
+      if (hasAnsweredRef.current || hasConnectedRef.current) markReconnecting();
+      lastPeerSocketId = null;
+      joinExistingCall();
+    };
+
+    const onDisconnect = () => {
+      if (!isLive()) return;
+      socketEpoch += 1;
+      resetPeerConnection();
+      markReconnecting("Signaling disconnected. Reconnecting...");
+    };
+
+    // Called when the astrologer joins or rejoins the SAME room.
+    const handlePeerJoined = async (rawPayload = {}) => {
+      const payload = rawPayload || {};
+      if (!isLive() || !matchesRoom(payload) || !matchesSession(payload)) return;
+      if (payload.role && !["astrologer", "astro"].includes(String(payload.role).toLowerCase())) return;
+
+      const remoteSocketId = payload.socketId || null;
+      if (
+        remoteSocketId && remoteSocketId === lastPeerSocketId &&
+        pc.current && ["new", "connecting", "connected"].includes(pc.current.connectionState) &&
+        payload.force !== true
+      ) return;
+
+      if (creatingOffer) {
+        // Retain an actual new peer arrival that occurred during negotiation.
+        // Ignore same-peer/legacy duplicates while one offer is being built.
+        if ((remoteSocketId && remoteSocketId !== lastPeerSocketId) || payload.force === true || offerEpoch !== socketEpoch) queuedJoin = payload;
+        return;
+      }
 
       creatingOffer = true;
+      const epoch = socketEpoch;
+      offerEpoch = epoch;
+      lastPeerSocketId = remoteSocketId;
+      const isResume = Boolean(pc.current || hasAnsweredRef.current || activeSessionRef.current);
+      if (isResume) markReconnecting("Reconnecting audio...");
+      else setCallStatus("Ringing...");
 
+      // Always discard the stale peer; the mobile app lost its WebRTC state.
+      resetPeerConnection();
+
+      let n;
       try {
-        console.log("👤 Astrologer joined call room");
+        let active = null;
+        try {
+          active = await restoreActiveCall(lifetime);
+        } catch (error) {
+          console.error("[RESTORE CALL API]", error);
+          if (isResume) {
+            if (isLive() && epoch === socketEpoch) markReconnecting("Unable to verify call. Waiting to retry...");
+            return;
+          }
+          // Initial call may precede creation of the ONGOING database session.
+        }
+        if (!isLive() || !activeSocket.connected || epoch !== socketEpoch) return;
 
-        setCallStatus("Ringing...");
+        if (isResume && !active) {
+          setIsReconnecting(false);
+          setCallStatus("No ongoing call found");
+          return;
+        }
+        if (authoritativeExpiry(active)) {
+          setIsReconnecting(false);
+          setCallStatus("Call time expired; waiting for server");
+          return;
+        }
 
-        const peer = await createPeer(activeSocket);
+        n = {
+          id: globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+          lifetime,
+          peer: null,
+          localCandidates: [],
+          remoteCandidates: [],
+          offerSent: false,
+          applyingAnswer: false,
+          timeout: null,
+        };
+        negotiationRef.current = n;
 
-        if (disposed) return;
+        const peer = await createPeer(n, activeSocket);
+        if (!isLive() || !isCurrentNegotiation(n) || !activeSocket.connected) return;
 
-        const offer = await peer.createOffer({
-          offerToReceiveAudio: true,
-        });
-
+        const offer = await peer.createOffer({ offerToReceiveAudio: true });
         await peer.setLocalDescription(offer);
-
-        console.log("📤 User offer created and set locally");
+        if (!isLive() || !isCurrentNegotiation(n) || !activeSocket.connected) return;
 
         activeSocket.emit("offer", {
           room_id: roomId,
-          offer: peer.localDescription,
+          sessionId: active?.sessionId,
+          negotiationId: n.id,
+          isReconnect: isResume || Boolean(active && payload.isReconnect),
+          offer: peer.localDescription.toJSON(),
         });
+        n.offerSent = true;
+        for (const candidate of n.localCandidates) activeSocket.emit("ice-candidate", candidate);
+        n.localCandidates = [];
 
-        console.log("✅ User offer sent");
+        console.log("[USER FRESH OFFER SENT]", { roomId, negotiationId: n.id, isResume });
+        n.timeout = setTimeout(() => {
+          if (!isLive() || !isCurrentNegotiation(n) || peer.connectionState === "connected") return;
+          resetPeerConnection();
+          lastPeerSocketId = null;
+          markReconnecting("Audio reconnect timed out. Waiting to retry...");
+          // Reannounce presence; do not start another database session.
+          joinExistingCall();
+        }, 20000);
       } catch (error) {
-        console.error("❌ Error creating offer:", error);
-
-        setCallStatus("Error creating offer");
+        if (!isLive()) return;
+        console.error("[USER OFFER ERROR]", error);
+        if (n && negotiationRef.current === n) resetPeerConnection();
+        lastPeerSocketId = null;
+        markReconnecting("Unable to connect audio. Waiting for astrologer...");
       } finally {
         creatingOffer = false;
+        if (queuedJoin && isLive()) {
+          const next = queuedJoin;
+          queuedJoin = null;
+          void handlePeerJoined(next);
+        }
       }
     };
 
-    // ----------------------------------------
-    // ANSWER RECEIVED
-    // ----------------------------------------
+    const handleAnswer = async (payload = {}) => {
+      const n = negotiationRef.current;
+      if (!isLive() || !n || !matchesRoom(payload) || !matchesSession(payload)) return;
 
-    const handleAnswer = async ({ answer }) => {
-      const peer = pc.current;
-
-      if (!peer) {
-        console.warn("❌ No peer connection available for answer");
-        return;
-      }
-
+      // Backward compatible with legacy app/server payloads. For reliable
+      // stale-signal rejection both sides must forward negotiationId.
+      if (payload.negotiationId && payload.negotiationId !== n.id) return;
+      const peer = n.peer;
+      if (!payload.answer || !peer || peer.signalingState !== "have-local-offer" || n.applyingAnswer) return;
+      n.applyingAnswer = true;
       try {
-        console.log("📨 User answer received");
+        await peer.setRemoteDescription(new RTCSessionDescription(payload.answer));
+        if (!isCurrentNegotiation(n) || !isLive()) return;
 
-        await peer.setRemoteDescription(
-          new RTCSessionDescription(answer)
-        );
-
-        console.log("✅ User remote answer description set");
-
-        // Important: process queued ICE candidates now.
-        await flushPendingIceCandidates(peer);
-
-        const stored = localStorage.getItem(
-          `call_request_${roomId}`
-        );
-
-        const activeRequest = JSON.parse(
-          localStorage.getItem("activeRequest") || "{}"
-        );
-
-        if (stored) {
-          const data = JSON.parse(stored);
-
-          const totalSeconds = Number(
-            data.maximum_time || 0
-          ) * 60;
-
-          setRemainingTime(totalSeconds);
-
-          callInfoRef.current = {
-            astroId: data.astro_id || "",
-            astroName:
-              activeRequest?.astrologer?.name || "",
-            userId: data.user_id || "",
-          };
+        const queued = n.remoteCandidates.splice(0);
+        for (const candidate of queued) {
+          if (!isCurrentNegotiation(n)) return;
+          try {
+            await peer.addIceCandidate(new RTCIceCandidate(candidate));
+          } catch (error) {
+            console.warn("Unable to add queued remote ICE candidate", error);
+          }
         }
 
-        console.log("⏳ Waiting for ICE connection...");
+        const firstAnswer = !hasAnsweredRef.current;
+        hasAnsweredRef.current = true;
+        // Initial session may become ONGOING only after the first answer.
+        try {
+          await restoreActiveCall(lifetime);
+        } catch (error) {
+          console.warn("Unable to refresh call timer", error);
+        }
+        if (!isCurrentNegotiation(n) || !isLive()) return;
+        if (firstAnswer) initializeFirstTimer();
+        console.log("[USER ANSWER ACCEPTED]", n.id);
       } catch (error) {
-        console.error("❌ Error handling answer:", error);
+        if (isLive()) console.error("[USER ANSWER ERROR]", error);
+      } finally {
+        n.applyingAnswer = false;
       }
     };
 
-    // ----------------------------------------
-    // REMOTE ICE CANDIDATE
-    // ----------------------------------------
+    const handleIceCandidate = async (payload = {}) => {
+      const n = negotiationRef.current;
+      if (!isLive() || !n || !matchesRoom(payload) || !matchesSession(payload) || !payload.candidate) return;
+      if (payload.negotiationId && payload.negotiationId !== n.id) return;
 
-    const handleIceCandidate = async ({
-      candidate,
-      room_id,
-    }) => {
-      if (room_id !== roomId) {
+      if (!n.peer?.remoteDescription) {
+        if (n.remoteCandidates.length < 256) n.remoteCandidates.push(payload.candidate);
         return;
       }
-
-      await addRemoteIceCandidate(candidate);
-    };
-
-    // ----------------------------------------
-    // CALL ENDED BY ASTROLOGER
-    // ----------------------------------------
-
-    const handleCallEndedByAstrologer = () => {
-      console.log("📴 Call ended by astrologer");
-
-      if (isRecordingRef.current) {
-        stopRecording();
+      try {
+        if (isCurrentNegotiation(n)) await n.peer.addIceCandidate(new RTCIceCandidate(payload.candidate));
+      } catch (error) {
+        console.warn("[USER REMOTE ICE ERROR]", error);
       }
-
-      cleanup();
-
-      dispatch(removeActiveRequest(roomId));
-
-      router.push("/astrologer/call");
     };
 
-    // ----------------------------------------
-    // CALL ENDED BY ADMIN
-    // ----------------------------------------
+    const onRemoteEnd = (payload = {}) => {
+      if (!isLive() || !matchesRoom(payload) || !matchesSession(payload)) return;
+      void finishCall({ notifyServer: false });
+    };
 
-    const handleCallEndedByAdmin = () => {
-      console.log("📴 Call ended by admin");
+    const onResumeFailed = (payload = {}) => {
+      if (!isLive() || !matchesRoom(payload)) return;
+      setCallStatus(payload.message || "Unable to resume call");
+    };
 
-      if (isRecordingRef.current) {
-        stopRecording();
+    const retryJoin = () => {
+      if (!isLive()) return;
+      if (!activeSocket.connected) {
+        activeSocket.connect?.();
+        return;
       }
-
-      cleanup();
-
-      dispatch(removeActiveRequest(roomId));
-
-      router.push("/astrologer/call");
+      lastPeerSocketId = null;
+      markReconnecting("Requesting audio reconnection...");
+      joinExistingCall();
     };
+    retryJoinRef.current = retryJoin;
 
-    // ----------------------------------------
-    // REGISTER SOCKET EVENTS
-    // ----------------------------------------
-
-    activeSocket.on("peer_joined", handlePeerJoined);
-    activeSocket.on("answer", handleAnswer);
-    activeSocket.on("ice-candidate", handleIceCandidate);
-
-    activeSocket.on(
-      "call_ended_by_astrologer",
-      handleCallEndedByAstrologer
-    );
-
-    activeSocket.on(
-      "call_ended_by_admin",
-      handleCallEndedByAdmin
-    );
-
-    // ----------------------------------------
-    // JOIN CALL ROOM
-    // ----------------------------------------
-
-    activeSocket.emit("join_call", {
-      roomId,
-    });
-
-    console.log("🚪 User joined call room:", roomId);
-
-    // ----------------------------------------
-    // CLEANUP SOCKET EVENTS
-    // ----------------------------------------
+    // Register BEFORE join_call so immediate peer notification is not lost.
+    const handlers = [
+      ["connect", onConnect],
+      ["disconnect", onDisconnect],
+      ["peer_joined", handlePeerJoined],
+      ["answer", handleAnswer],
+      ["ice-candidate", handleIceCandidate],
+      ["call_ended_by_astrologer", onRemoteEnd],
+      ["call_ended_by_admin", onRemoteEnd],
+      ["call_resume_failed", onResumeFailed],
+    ];
+    handlers.forEach(([name, fn]) => activeSocket.on(name, fn));
+    if (activeSocket.connected) onConnect();
 
     return () => {
       disposed = true;
-
-      console.log("🧹 Removing user socket listeners");
-
-      activeSocket.off("peer_joined", handlePeerJoined);
-      activeSocket.off("answer", handleAnswer);
-      activeSocket.off("ice-candidate", handleIceCandidate);
-
-      activeSocket.off(
-        "call_ended_by_astrologer",
-        handleCallEndedByAstrologer
-      );
-
-      activeSocket.off(
-        "call_ended_by_admin",
-        handleCallEndedByAdmin
-      );
-
-      if (isRecordingRef.current) {
-        stopRecording();
+      queuedJoin = null;
+      if (retryJoinRef.current === retryJoin) retryJoinRef.current = null;
+      handlers.forEach(([name, fn]) => activeSocket.off(name, fn));
+      // Socket context may replace its connection; keep timer/mic/recording.
+      if (activeSocketRef.current === activeSocket) {
+        activeSocketRef.current = null;
+        resetPeerConnection();
       }
-
-      cleanup();
     };
-  }, []); // Keep existing one-time call setup behavior.
+    // The socket identity and room, not changing UI state, control listeners.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roomId, socket]);
 
-  // ========================================
-  // CALL TIMER
-  // ========================================
+  // =====================================================
+  // DEADLINE-BASED TIMER: DOES NOT RESET/PAUSE ON RECONNECT
+  // =====================================================
 
   useEffect(() => {
-    if (
-      callStatus !== "Connected" ||
-      remainingTime <= 0
-    ) {
-      return;
-    }
-
-    timerRef.current = setInterval(() => {
-      setRemainingTime((previous) => {
-        if (previous <= 1) {
-          clearInterval(timerRef.current);
-          timerRef.current = null;
-
-          console.log("⏰ Call time expired");
-
-          handleEndCall();
-
-          return 0;
-        }
-
-        return previous - 1;
-      });
-    }, 1000);
-
-    return () => {
-      if (timerRef.current) {
-        clearInterval(timerRef.current);
-        timerRef.current = null;
+    if (!roomId) return;
+    let checkingExpiry = false;
+    let nextExpiryCheck = 0;
+    const tick = async () => {
+      if (endingRef.current || callEndTimeRef.current == null) return;
+      const seconds = Math.max(0, Math.ceil((callEndTimeRef.current - Date.now()) / 1000));
+      setRemainingTime(seconds);
+      // Backend owns final wallet settlement. Preserve automatic ending
+      // for a confirmed Redis allocation only, after rechecking the API.
+      if (seconds > 0 || durationSourceRef.current !== "REDIS" ||
+          checkingExpiry || Date.now() < nextExpiryCheck) return;
+      checkingExpiry = true;
+      nextExpiryCheck = Date.now() + 5000;
+      const lifetime = lifetimeRef.current;
+      try {
+        const active = await restoreActiveCall(lifetime);
+        if (!isCurrent(lifetime)) return;
+        if (authoritativeExpiry(active)) await finishCall({ notifyServer: true });
+        else if (!active && activeSessionRef.current) await finishCall({ notifyServer: false });
+      } catch (error) {
+        console.warn("Unable to confirm call expiry", error);
+      } finally {
+        checkingExpiry = false;
       }
     };
-  }, [callStatus]);
+    tick();
+    const interval = setInterval(tick, 1000);
+    return () => clearInterval(interval);
+  }, [roomId]);
 
-  // ========================================
-  // VOICE WAVE ANIMATION
-  // ========================================
+  // =====================================================
+  // REMOTE VOICE WAVE (REBUILDS AFTER PEER RECONNECTION)
+  // =====================================================
 
   useEffect(() => {
     if (callStatus !== "Connected") return;
-
-    const stream =
-      remoteAudio.current?.srcObject ||
-      remoteStreamRef.current;
-
+    const stream = remoteStreamRef.current;
     if (!stream) return;
-
-    let audioContext;
-    let source;
-    let animationFrameId;
-
+    let context, source, frame;
     try {
-      audioContext = new AudioContext();
-
-      const analyser = audioContext.createAnalyser();
-
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      context = new AudioContextClass();
+      const analyser = context.createAnalyser();
       analyser.fftSize = 64;
-
-      source = audioContext.createMediaStreamSource(stream);
-
+      source = context.createMediaStreamSource(stream);
       source.connect(analyser);
-
-      const dataArray = new Uint8Array(
-        analyser.frequencyBinCount
-      );
-
+      const data = new Uint8Array(analyser.frequencyBinCount);
       const animate = () => {
-        analyser.getByteFrequencyData(dataArray);
-
-        const normalized = Array.from(dataArray)
-          .slice(0, 20)
-          .map((value) => Math.max(10, value / 2));
-
-        setWaveHeights(normalized);
-
-        animationFrameId =
-          requestAnimationFrame(animate);
+        analyser.getByteFrequencyData(data);
+        setWaveHeights(Array.from(data).slice(0, 20).map(value => Math.max(10, value / 2)));
+        frame = requestAnimationFrame(animate);
       };
-
       animate();
     } catch (error) {
-      console.error("Wave animation error:", error);
+      console.warn("Voice wave animation unavailable", error);
     }
-
     return () => {
-      cancelAnimationFrame(animationFrameId);
-
-      if (source) {
-        source.disconnect();
-      }
-
-      if (audioContext) {
-        audioContext.close();
-      }
+      if (frame != null) cancelAnimationFrame(frame);
+      source?.disconnect();
+      if (context && context.state !== "closed") void context.close().catch(() => {});
     };
   }, [callStatus]);
 
-  // ========================================
-  // END CALL
-  // ========================================
-
-  const handleEndCall = () => {
-    console.log("📴 Ending user call");
-
-    let data = {};
-
-    try {
-      data = JSON.parse(
-        localStorage.getItem(`call_request_${roomId}`) || "{}"
-      );
-    } catch (error) {
-      console.error("Unable to read call request:", error);
-    }
-
-    if (isRecordingRef.current) {
-      stopRecording();
-    }
-
-    if (socket?.connected) {
-      socket.emit("call_ended_by_user", {
-        room_id: roomId,
-        astro_id: data?.astro_id,
-      });
-    }
-
-    cleanup();
-
-    dispatch(removeActiveRequest(roomId));
-
-    router.push("/astrologer/call");
-  };
-
-  // ========================================
-  // MUTE / UNMUTE
-  // ========================================
-
   const toggleMute = () => {
-    if (!localStream.current) return;
-
-    const tracks = localStream.current.getAudioTracks();
-
-    tracks.forEach((track) => {
-      track.enabled = !track.enabled;
-    });
-
-    setIsMuted(
-      tracks.length > 0 ? !tracks[0].enabled : false
-    );
+    if (endingRef.current) return;
+    muteRef.current = !muteRef.current;
+    localStream.current?.getAudioTracks().forEach(track => { track.enabled = !muteRef.current; });
+    setIsMuted(muteRef.current);
   };
-
-  // ========================================
-  // TIME FORMAT
-  // ========================================
-
-  const formatTime = (seconds) => {
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-
-    return `${mins.toString().padStart(2, "0")}:${secs
-      .toString()
-      .padStart(2, "0")}`;
-  };
-
-  // ========================================
-  // UI
-  // ========================================
 
   return (
     <div className="flex items-center justify-center h-screen overflow-hidden bg-[#120a18e7] relative">
@@ -1268,11 +1095,7 @@ const startRecording = async () => {
             <Image
               width={100}
               height={100}
-              src={
-                astroImage
-                  ? `${BASE_URL}${astroImage}`
-                  : "/man.png"
-              }
+              src={astroImage ? `${BASE_URL || ""}${astroImage}` : "/man.png"}
               alt={
                 astroData?.astrologer?.name || "Astrologer"
               }
@@ -1294,10 +1117,31 @@ const startRecording = async () => {
 
           <div className="flex flex-col items-center">
 
-            {callStatus === "Connected" && (
+            {remainingTime !== null && (
               <p className="mb-2 text-lg">
                 Time Left: {formatTime(remainingTime)}
               </p>
+            )}
+
+            {isReconnecting && (
+              <div className="text-sm text-yellow-300 text-center">
+                <p>Waiting for the astrologer to reconnect to this call.</p>
+                <button
+                  type="button"
+                  className="mt-2 underline"
+                  onClick={() => retryJoinRef.current?.()}
+                >
+                  Retry connection
+                </button>
+              </div>
+            )}
+            {callStatus === "Connected" && audioBlocked && (
+              <button
+                className="mt-2 text-sm underline"
+                onClick={() => playRemoteAudio()}
+              >
+                Tap to enable audio
+              </button>
             )}
 
             <div className="flex items-end justify-center gap-1 h-20 mt-4">
@@ -1351,6 +1195,7 @@ const startRecording = async () => {
 
             <button
               onClick={handleEndCall}
+              disabled={endingRef.current}
               className="w-18 h-18 bg-red-600 hover:bg-red-700 rounded-full flex items-center justify-center shadow-2xl"
             >
               <svg width={25} height={25} viewBox="0 0 640 640">
