@@ -15,7 +15,7 @@ const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL;
 const TURN_HOST = process.env.NEXT_PUBLIC_TURN_HOST;
 const TURN_PORT = process.env.NEXT_PUBLIC_TURN_PORT || "3478";
 
-const ICE_SERVERS = [
+ const ICE_SERVERS = [
   {
     urls: `stun:${TURN_HOST}:${TURN_PORT}`,
   },
@@ -121,6 +121,12 @@ export default function CallPage(
   const pendingIceCandidatesRef = useRef([]);
 
   const timerRef = useRef(null);
+
+  // One timer/deadline for the entire paid call, not for each SDP answer.
+  const callDeadlineRef = useRef(null);
+  const callEndedRef = useRef(false);
+  const activeCallSocketRef = useRef(null);
+
   const statsIntervalRef = useRef(null);
 
   const mediaRecorderRef = useRef(null);
@@ -547,6 +553,103 @@ const startRecording = async () => {
   };
 
   // ========================================
+  // CALL TIMER (PRESERVE TIME ACROSS REJOIN)
+  // ========================================
+
+  const stopCallTimer = () => {
+    if (timerRef.current !== null) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+  };
+
+  const startCallTimerOnce = () => {
+    if (callEndedRef.current) return;
+
+    if (callDeadlineRef.current === null) {
+      let totalSeconds = 0;
+
+      try {
+        const stored = localStorage.getItem(
+          `call_request_${roomId}`
+        );
+
+        const data = stored ? JSON.parse(stored) : {};
+
+        // Existing request contract: maximum_time is in minutes.
+        totalSeconds = Math.floor(
+          Number(data.maximum_time || 0) * 60
+        );
+      } catch (error) {
+        console.error("Unable to read call duration:", error);
+        return;
+      }
+
+      if (!Number.isFinite(totalSeconds) || totalSeconds <= 0) {
+        console.warn("⚠️ Valid call duration not yet available");
+        return;
+      }
+
+      // Start ONLY on the first actual WebRTC connection.
+      // Later answers/reconnections must not change this deadline.
+      callDeadlineRef.current =
+        Date.now() + totalSeconds * 1000;
+
+      console.log("⏱️ Call timer initialized:", {
+        roomId,
+        totalSeconds,
+        deadline: callDeadlineRef.current,
+      });
+    } else {
+      console.log("♻️ Existing call timer preserved:", {
+        roomId,
+        remainingSeconds: Math.max(
+          0,
+          Math.ceil(
+            (callDeadlineRef.current - Date.now()) / 1000
+          )
+        ),
+        deadline: callDeadlineRef.current,
+      });
+    }
+
+    // The first connection may already have started an interval.
+    // Do not create another one on every peer_joined/answer.
+    if (timerRef.current !== null) return;
+
+    const tick = () => {
+      if (
+        callEndedRef.current ||
+        callDeadlineRef.current === null
+      ) {
+        stopCallTimer();
+        return;
+      }
+
+      // A deadline-based countdown also accounts for delayed
+      // browser timers and temporary WebRTC disconnections.
+      const seconds = Math.max(
+        0,
+        Math.ceil(
+          (callDeadlineRef.current - Date.now()) / 1000
+        )
+      );
+
+      setRemainingTime(seconds);
+
+      if (seconds === 0) {
+        stopCallTimer();
+        console.log("⏰ Call time expired");
+        // Never perform side effects inside a React state updater.
+        handleEndCall();
+      }
+    };
+
+    timerRef.current = setInterval(tick, 1000);
+    tick();
+  };
+
+  // ========================================
   // CREATE PEER CONNECTION
   // ========================================
 
@@ -712,6 +815,8 @@ const startRecording = async () => {
     // ----------------------------------------
 
     peer.onconnectionstatechange = () => {
+      if (pc.current !== peer || callEndedRef.current) return;
+
       const state = peer.connectionState;
 
       console.log("🔥 USER PEER CONNECTION STATE:", state);
@@ -721,6 +826,10 @@ const startRecording = async () => {
 
         callFullyConnectedRef.current = true;
         setCallStatus("Connected");
+
+        // Start the paid call timer only once. On reconnect, retain
+        // the existing deadline and running interval.
+        startCallTimerOnce();
 
         setTimeout(() => {
           if (
@@ -802,11 +911,8 @@ const startRecording = async () => {
       statsIntervalRef.current = null;
     }
 
-    // Clear timer.
-    if (timerRef.current) {
-      clearInterval(timerRef.current);
-      timerRef.current = null;
-    }
+    // Clear the interval during call/page cleanup, never renegotiation.
+    stopCallTimer();
 
     // Close peer connection.
     if (pc.current) {
@@ -871,6 +977,10 @@ const startRecording = async () => {
     let disposed = false;
     let creatingOffer = false;
 
+    // Keep the actual active Socket.IO connection for timer expiry,
+    // even if the context socket was initially unavailable.
+    activeCallSocketRef.current = activeSocket;
+
     // Clear stale candidates at the beginning of a new call.
     pendingIceCandidatesRef.current = [];
 
@@ -879,14 +989,18 @@ const startRecording = async () => {
     // ----------------------------------------
 
     const handlePeerJoined = async () => {
-      if (disposed || creatingOffer) return;
+      if (disposed || callEndedRef.current || creatingOffer) return;
 
       creatingOffer = true;
 
       try {
         console.log("👤 Astrologer joined call room");
 
-        setCallStatus("Ringing...");
+        setCallStatus(
+          callDeadlineRef.current !== null
+            ? "Reconnecting..."
+            : "Ringing..."
+        );
 
         const peer = await createPeer(activeSocket);
 
@@ -950,18 +1064,26 @@ const startRecording = async () => {
         if (stored) {
           const data = JSON.parse(stored);
 
-          const totalSeconds = Number(
-            data.maximum_time || 0
-          ) * 60;
-
-          setRemainingTime(totalSeconds);
-
+          // Keep call metadata updated, but NEVER reset the countdown
+          // here: the same call may receive multiple WebRTC answers.
           callInfoRef.current = {
             astroId: data.astro_id || "",
             astroName:
               activeRequest?.astrologer?.name || "",
             userId: data.user_id || "",
           };
+        }
+
+        // If the connection became ready while the answer handler
+        // was awaiting ICE/metadata, retry initialization safely.
+        if (
+          !disposed &&
+          !callEndedRef.current &&
+          pc.current === peer &&
+          peer.connectionState === "connected" &&
+          callDeadlineRef.current === null
+        ) {
+          startCallTimerOnce();
         }
 
         console.log("⏳ Waiting for ICE connection...");
@@ -990,6 +1112,8 @@ const startRecording = async () => {
     // ----------------------------------------
 
     const handleCallEndedByAstrologer = () => {
+      if (callEndedRef.current) return;
+      callEndedRef.current = true;
       console.log("📴 Call ended by astrologer");
 
       if (isRecordingRef.current) {
@@ -1008,6 +1132,8 @@ const startRecording = async () => {
     // ----------------------------------------
 
     const handleCallEndedByAdmin = () => {
+      if (callEndedRef.current) return;
+      callEndedRef.current = true;
       console.log("📴 Call ended by admin");
 
       if (isRecordingRef.current) {
@@ -1077,45 +1203,12 @@ const startRecording = async () => {
       }
 
       cleanup();
-    };
-  }, []); // Keep existing one-time call setup behavior.
 
-  // ========================================
-  // CALL TIMER
-  // ========================================
-
-  useEffect(() => {
-    if (
-      callStatus !== "Connected" ||
-      remainingTime <= 0
-    ) {
-      return;
-    }
-
-    timerRef.current = setInterval(() => {
-      setRemainingTime((previous) => {
-        if (previous <= 1) {
-          clearInterval(timerRef.current);
-          timerRef.current = null;
-
-          console.log("⏰ Call time expired");
-
-          handleEndCall();
-
-          return 0;
-        }
-
-        return previous - 1;
-      });
-    }, 1000);
-
-    return () => {
-      if (timerRef.current) {
-        clearInterval(timerRef.current);
-        timerRef.current = null;
+      if (activeCallSocketRef.current === activeSocket) {
+        activeCallSocketRef.current = null;
       }
     };
-  }, [callStatus]);
+  }, []); // Keep existing one-time call setup behavior.
 
   // ========================================
   // VOICE WAVE ANIMATION
@@ -1185,6 +1278,9 @@ const startRecording = async () => {
   // ========================================
 
   const handleEndCall = () => {
+    if (callEndedRef.current) return;
+    callEndedRef.current = true;
+
     console.log("📴 Ending user call");
 
     let data = {};
@@ -1201,8 +1297,10 @@ const startRecording = async () => {
       stopRecording();
     }
 
-    if (socket?.connected) {
-      socket.emit("call_ended_by_user", {
+    const activeSocket = activeCallSocketRef.current || socket;
+
+    if (activeSocket?.connected) {
+      activeSocket.emit("call_ended_by_user", {
         room_id: roomId,
         astro_id: data?.astro_id,
       });
@@ -1294,7 +1392,7 @@ const startRecording = async () => {
 
           <div className="flex flex-col items-center">
 
-            {callStatus === "Connected" && (
+            {(callStatus === "Connected" || remainingTime > 0) && (
               <p className="mb-2 text-lg">
                 Time Left: {formatTime(remainingTime)}
               </p>
