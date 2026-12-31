@@ -151,7 +151,7 @@ function AstroCCard({ mode = "chat", data = [], loading }) {
   ];
 
   return (
-    <section className="relative flex flex-col items-center w-full p-2 sm:p-5">
+    <section className="relative flex flex-col items-center w-full p-2 sm:px-5 sm:py-2">
       <section className="chatastro-cards-main items-center flex-wrap gap-2 sm:gap-5 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-2 xl:grid-cols-4 justify-around w-full lg:w-[95%]">
         {sortedAstrologers.map((astro) => {
           const status = getAstroStatus(astro);
@@ -170,32 +170,30 @@ function AstroCCard({ mode = "chat", data = [], loading }) {
                   )}
 
                   <div className="flex  items-start justify-between w-full gap-5 sm:gap-2 astro-image-price-box md:flex-row md:gap-3">
-       <div className="w-[30%] md:w-[32%] flex flex-col items-center justify-between pt-5 astro-image-name place-self-center gap-3 sm:gap-8">
+                    <div className="w-[30%] md:w-[32%] flex flex-col items-center justify-between pt-5 astro-image-name place-self-center gap-3 sm:gap-8">
+                      {/* Responsive Astrologer Image */}
+                      <div className="relative w-[clamp(5rem,11vw,6rem)] aspect-square shrink-0">
+                        <Image
+                          src={
+                            astro?.profilePic
+                              ? `${BASE_URL}${astro.profilePic}`
+                              : "/man.png"
+                          }
+                          className="object-contain cursor-pointer border border-purple-200 shadow-md w-full h-full [clip-path:circle(50%)]"
+                          width={300}
+                          height={300}
+                          sizes="(max-width: 640px) 80px, (max-width: 1024px) 110px, 160px"
+                          loading="lazy"
+                          alt="Astro Image"
+                          onClick={() => astrologerprofile(astro?.id)}
+                        />
+                      </div>
 
-  {/* Responsive Astrologer Image */}
-  <div className="relative w-[clamp(5rem,11vw,6rem)] aspect-square shrink-0">
-    <Image
-      src={
-        astro?.profilePic
-          ? `${BASE_URL}${astro.profilePic}`
-          : "/man.png"
-      }
-      className="object-contain cursor-pointer border border-purple-200 shadow-md w-full h-full [clip-path:circle(50%)]"
-      width={300}
-      height={300}
-      sizes="(max-width: 640px) 80px, (max-width: 1024px) 110px, 160px"
-      loading="lazy"
-      alt="Astro Image"
-      onClick={() => astrologerprofile(astro?.id)}
-    />
-  </div>
-
-  {/* Astrologer Price */}
-  <div className="flex items-center space-x-2 justify-around w-full">
-    <AstrologerPrice mode={mode} astro={astro} />
-  </div>
-
-</div>
+                      {/* Astrologer Price */}
+                      <div className="flex items-center space-x-2 justify-around w-full">
+                        <AstrologerPrice mode={mode} astro={astro} />
+                      </div>
+                    </div>
                     <div className="w-[70%] md:w-[68%] flex flex-col items-start justify-start md:p-1 gap-2 rounded-lg astrologer-price-skill from-violet-200 to-purple-200">
                       <div className="flex flex-col items-start md:gap-0.8 gap-1 astro-name-exp">
                         <h2
@@ -257,8 +255,7 @@ function AstroCCard({ mode = "chat", data = [], loading }) {
                             </svg>
                           </p>
                           <p className="text-[10px] font-semibold text-gray-500 border border-purple-300 rounded-lg md:py-1 px-1 w-fit flex items-center gap-2">
-                             {(Number(astro?.totalSessions) || 0) + 425} +
-                            Orders
+                            {(Number(astro?.totalSessions) || 0) + 425} + Orders
                           </p>
                         </div>
                       </div>

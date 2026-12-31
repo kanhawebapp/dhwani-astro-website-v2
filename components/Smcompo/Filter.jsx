@@ -160,12 +160,33 @@ function FilterBar({
   };
 
   return (
-    <div className=" flex flex-col items-center sm:w-[93%] w-full gap-3 ">
-      <div className="flex flex-row sm:flex-col  shadow-xl rounded-2xl  bg-violet-100 px-3 sm:px-5 py-2 sm:py-4 lg:flex-row justify-between sm:items-center w-full gap-2 sm:gap-1">
+    <div className=" flex flex-col md:flex-row  mt-1 items-center sm:w-[93%] w-full gap-3 ">
+        <div className="w-full overflow-scroll  hide-scrollbar ">
+        <div className="flex gap-3 overflow-x-auto  px-2 py-1 hide-scrollbar">
+          {categories.map((cat) => {
+            const isActive = active === cat.id;
+
+            return (
+              <button
+                key={cat.name}
+                onClick={() => {
+                  setActive(cat.id);
+
+                  onFilter?.(cat);
+                }}
+                className={`flex items-center gap-2 px-4 py-1 rounded-full text-[10px] sm:text-sm whitespace-nowrap transition              
+            ${isActive ? "bg-yellow-400" : getChipColor(cat.type)}`}
+              >
+                {/* {cat.icon} */}
+                {cat.name}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div className="flex flex-row sm:flex-col   rounded-2xl   px-3 sm:px-5 py-2 sm:py-3 lg:flex-row justify-between sm:items-center w-full gap-2 sm:gap-1">
         <div className="flex flex-col items-start justify-start">
-          <h1 className="text-[#2f1254] text-md sm:text-xl py-1 text-start sm:text-center font-bold">
-            {title}
-          </h1>
+    
           <div className="h-[1.9rem] sm:[2.1rem]  w-50 sm:hidden flex gap-2 sm:w-68  items-center  px-3 rounded-full bg-white border border-purple-300">
             <svg width={25} height={25} viewBox="0 0 640 640">
               <path
@@ -313,29 +334,7 @@ function FilterBar({
         </div>
       </div>
 
-      <div className="w-full overflow-scroll  hide-scrollbar ">
-        <div className="flex gap-3 overflow-x-auto  px-2 py-1 hide-scrollbar">
-          {categories.map((cat) => {
-            const isActive = active === cat.id;
-
-            return (
-              <button
-                key={cat.name}
-                onClick={() => {
-                  setActive(cat.id);
-
-                  onFilter?.(cat);
-                }}
-                className={`flex items-center gap-2 px-4 py-1 rounded-full text-[10px] sm:text-sm whitespace-nowrap transition              
-            ${isActive ? "bg-yellow-400" : getChipColor(cat.type)}`}
-              >
-                {/* {cat.icon} */}
-                {cat.name}
-              </button>
-            );
-          })}
-        </div>
-      </div>
+    
     </div>
   );
 }

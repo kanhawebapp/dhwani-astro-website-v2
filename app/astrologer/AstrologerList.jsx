@@ -4,6 +4,7 @@ import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { useLanguage } from "../context/LangContext";
 import FilterBar from "@/components/Smcompo/Filter";
 import AstroCCard from "@/components/navbarcomp/AstroCCard";
+import { AstrologerModeDetails, AstrologerModeHero } from "./AstrologerModeContent";
 
 export default function AstrologerList({
   serverdata,
@@ -224,7 +225,8 @@ export default function AstrologerList({
   }, [allAstrologers, sortType]);
 
   return (
-    <section className="flex w-full flex-col items-center sm:p-5">
+    <section className="flex w-full flex-col items-center ">
+       <AstrologerModeHero mode={mode} />
       <FilterBar
         title={
           mode === "chat"
@@ -252,6 +254,7 @@ export default function AstrologerList({
           </div>
         </div>
       )}
+          <AstrologerModeDetails mode={mode} />
     </section>
   );
 }

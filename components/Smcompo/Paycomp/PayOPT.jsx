@@ -7,7 +7,7 @@ import toast from "react-hot-toast";
 import { useRouter } from "next/navigation";
 import { useMutation } from "@apollo/client/react";
 import { gql } from "@apollo/client";
-
+import { downloadPdf } from "@/utils/downloadPdf";
 import { CREATE_HEALING_ORDER } from "@/app/graphql/gqlQuery";
 
 const CREATE_ORDER = gql`
@@ -36,6 +36,70 @@ export const CREATE_PUJA_ORDER = gql`
   }
 `;
 
+export const CREATE_DOWNLOAD_REPORT_ORDER = gql`
+  mutation CreateDownloadReportOrder($input: CreateDownloadReportOrderInput!) {
+    createDownloadReportOrder(input: $input) {
+      success
+      message
+      orderId
+      paymentOrderId
+      currency
+      bookingId
+      kundaliProductId
+      productName
+      productCode
+      reportYear
+      couponId
+      couponCode
+      totalAmount
+      discount
+      cashback
+      discountedPrice
+      gstRate
+      gstAmount
+      payableAmount
+      amount
+      razorpayKeyId
+    }
+  }
+`;
+export const DOWNLOAD_KUNDALI_REPORT = gql`
+  mutation DownloadKundaliReport($bookingId: ID!) {
+    downloadKundaliReport(bookingId: $bookingId) {
+      success
+      message
+      bookingId
+      productName
+      productCode
+      reportYear
+      paymentStatus
+      reportStatus
+      pdfUrl
+      downloadCount
+      generatedAt
+    }
+  }
+`;
+export const DOWNLOAD_MATCHMAKING_REPORT = gql`
+  mutation DownloadMatchmakingReport(
+    $bookingId: ID!
+    $payload: MatchmakingReportInput!
+  ) {
+    downloadMatchmakingReport(bookingId: $bookingId, payload: $payload) {
+      success
+      message
+      bookingId
+      productName
+      productCode
+      reportYear
+      paymentStatus
+      reportStatus
+      pdfUrl
+      downloadCount
+      generatedAt
+    }
+  }
+`;
 export default function PayOPT({
   type,
   amount,
@@ -49,30 +113,14 @@ export default function PayOPT({
   bookingId,
   pujaName,
 }) {
-  console.log(
-    "xxxxxxxxxxxxxxxxxxxxxx",
-    type,
-    amount,
-    oriamount,
-    coupon_code,
-    coupon_id,
-    couponprice,
-    coupon_type,
-    cashback,
-    packid,
-    bookingId,
-    pujaName,
-  );
-
   const [geoInfo, setGeoInfo] = useState({
     ip: "",
     city: "",
     state: "",
     country: "",
   });
-
+  const [downloadKundaliReport] = useMutation(DOWNLOAD_KUNDALI_REPORT);
   const [loading, setLoading] = useState(false);
-
   const [user, setUserData] = useState(null);
 
   const route = useRouter();
@@ -81,7 +129,6 @@ export default function PayOPT({
     const getGeo = async () => {
       try {
         const res = await fetch("https://ipapi.co/json/");
-
         const data = await res.json();
 
         setGeoInfo({
@@ -97,224 +144,340 @@ export default function PayOPT({
 
     getGeo();
   }, []);
-
+  const [downloadMatchmakingReport] = useMutation(DOWNLOAD_MATCHMAKING_REPORT);
   const [createOrder] = useMutation(CREATE_ORDER);
-
   const [createHealingOrder] = useMutation(CREATE_HEALING_ORDER);
-
   const [createPujaOrder] = useMutation(CREATE_PUJA_ORDER);
-  console.log("sssssssssssssssssssssssssssssss", amount, oriamount);
+
+  const [createDownloadReportOrder] = useMutation(CREATE_DOWNLOAD_REPORT_ORDER);
+
   const payAmount = Number(oriamount || 0);
 
   const handleCheckout = async () => {
     try {
       setLoading(true);
-
       let order;
+      let razorpayOrderId;
+      let razorpayAmount;
+      let razorpayKey;
+    let currentProductCode = "";
+      if (typeof window === "undefined") {
+        throw new Error("Browser window not available");
+      }
+      if (!window.Razorpay) {
+        throw new Error("Razorpay SDK is not loaded yet. Please try again.");
+      }
 
       if (type === "RECHARGE") {
         const result = await createOrder({
           variables: {
             input: {
               rechargePackId: packid,
-
               coupan_code: coupon_code || "",
             },
           },
         });
-
         order = result?.data?.createOrder;
-        console.log("order------recharge----", order);
-        console.log("Recharge order result:", result);
+        razorpayOrderId = order?.orderId;
+        razorpayAmount = Number(order?.amount || 0);
+        razorpayKey = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
       } else if (type === "PUJA") {
         if (!bookingId) {
           throw new Error("Booking ID is required");
         }
-
         const result = await createPujaOrder({
           variables: {
             input: {
-              bookingId: bookingId,
+              bookingId,
               couponCode: coupon_code || "",
             },
           },
         });
-
         order = result?.data?.createPujaOrder;
-
-        console.log("puja order result:", result);
-
-        console.log("puja order order:", order);
+        razorpayOrderId = order?.orderId;
+        razorpayAmount = Number(order?.amount || 0);
+        razorpayKey = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
       } else if (type === "SERVICE") {
         if (!bookingId) {
           throw new Error("Booking ID is required");
         }
-
         const result = await createHealingOrder({
           variables: {
             input: {
-              bookingId: bookingId,
-
+              bookingId,
               amount: payAmount,
-
               couponCode: coupon_code || "",
             },
           },
         });
-
         order = result?.data?.createHealingOrder;
+        razorpayOrderId = order?.orderId;
+        razorpayAmount = Number(order?.amount || 0);
+        razorpayKey = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+     } else if (type === "KUNDALI") {
+  if (!bookingId) {
+    throw new Error("Kundali booking ID is required");
+  }
 
-        console.log("Healing order result:", result);
+  const result = await createDownloadReportOrder({
+    variables: {
+      input: {
+        bookingId,
+        couponCode: coupon_code || "",
+      },
+    },
+  });
 
-        console.log("Healing order order:", order);
-      } else {
+  order = result?.data?.createDownloadReportOrder;
+
+  if (!order?.success) {
+    throw new Error(
+      order?.message || "Unable to create Kundali report order"
+    );
+  }
+
+  // Get product code directly from API response
+  currentProductCode = order?.productCode || "";
+
+  console.log("Kundali Product Code:", currentProductCode);
+
+  razorpayOrderId = order?.orderId;
+  razorpayAmount = Number(order?.amount || 0);
+
+  razorpayKey =
+    order?.razorpayKeyId ||
+    process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+} else {
         throw new Error(`Unsupported payment type: ${type}`);
       }
 
       if (!order?.success) {
-        toast.error(order?.message || "Error creating order");
-
-        setLoading(false);
-
-        return;
+        throw new Error(order?.message || "Error creating order");
       }
-
-      let razorpayAmount;
-
-      if (type === "RECHARGE") {
-        razorpayAmount = Number(order.amount || 0);
-      } else {
-        razorpayAmount = Number(order.amount || 0);
+      if (!razorpayOrderId) {
+        throw new Error("Payment order ID not received from server");
       }
-
-      if (!razorpayAmount || razorpayAmount <= 0) {
+      if (!razorpayOrderId.startsWith("order_")) {
+        throw new Error("Invalid Razorpay order ID received from server");
+      }
+      if (!Number.isSafeInteger(razorpayAmount) || razorpayAmount <= 0) {
         throw new Error("Invalid payment amount received from server");
+      }
+      if (!razorpayKey) {
+        throw new Error("Razorpay key is missing");
+      }
+
+      let notes = {};
+      if (type === "RECHARGE") {
+        notes = {
+          userId: user?.id || "",
+          rechargePackId: packid,
+          couponId: coupon_id || "",
+          couponCode: coupon_code || "",
+          couponType: coupon_type || "",
+          originalAmount: Number(oriamount || 0),
+          discount: Number(couponprice || 0),
+          cashback: Number(cashback || 0),
+          finalAmount: razorpayAmount / 100,
+          ipAddress: geoInfo.ip,
+          state: geoInfo.state,
+          city: geoInfo.city,
+          country: geoInfo.country,
+          platform: "WEB",
+        };
+      } else if (type === "KUNDALI") {
+        // Kundali booking, coupon and amount details
+        // are already saved by the backend.
+        //
+        // Only send additional frontend metadata.
+        notes = {
+          ipAddress: geoInfo.ip || "",
+          state: geoInfo.state || "",
+          city: geoInfo.city || "",
+          country: geoInfo.country || "",
+          platform: "WEB",
+        };
+      } else {
+        notes = {
+          userId: user?.id || "",
+          bookingId,
+          couponId: coupon_id || "",
+          couponCode: coupon_code || "",
+          couponType: coupon_type || "",
+          discount: Number(couponprice || 0),
+          cashback: Number(cashback || 0),
+          originalAmount: Number(oriamount || 0),
+          finalAmount: razorpayAmount / 100,
+          ipAddress: geoInfo.ip,
+          state: geoInfo.state,
+          city: geoInfo.city,
+          country: geoInfo.country,
+          platform: "WEB",
+        };
+      }
+
+      const notesCount = Object.keys(notes).length;
+      // console.log("Payment Type:", type);
+      // console.log("Razorpay Order ID:", razorpayOrderId);
+      // console.log("Razorpay Amount:", razorpayAmount);
+      // console.log("Frontend Razorpay Notes Count:", notesCount);
+      if (notesCount > 15) {
+        throw new Error("Invalid notes: Razorpay allows a maximum of 15 notes");
+      }
+
+      let description = "Healing Service";
+      if (type === "RECHARGE") {
+        description = "Wallet Recharge";
+      } else if (type === "PUJA") {
+        description = `Puja Booking - ${order?.pujaTitle || pujaName || ""}`;
+      } else if (type === "KUNDALI") {
+        description = order?.reportYear
+          ? `Kundali PDF Report - ${order.productName} - ${order.reportYear}`
+          : `Kundali PDF Report - ${order?.productName || ""}`;
       }
 
       const options = {
-        key: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
-
+        key: razorpayKey,
         amount: razorpayAmount,
-
         currency: order.currency || "INR",
-
-        order_id: order.orderId,
-
+        order_id: razorpayOrderId,
         name: "Dhwani Astro LLP",
-
-        description:
-          type === "RECHARGE" ? "Wallet Recharge" : "Healing Service",
-
+        description,
         prefill: {
           name: "",
           email: "",
           contact: "",
         },
+        notes,
 
-        notes:
-          type === "RECHARGE"
-            ? {
-                userId: user?.id || "",
+      handler: async function (response) {
+  try {
+    setLoading(true);
 
-                rechargePackId: packid,
+    if (type === "KUNDALI") {
+      toast.success(
+        "Payment successful! Generating your report..."
+      );
 
-                couponId: coupon_id || "",
+      let result;
+      let report;
 
-                couponCode: coupon_code || "",
+      // MATCHMAKING report
+      if (currentProductCode === "MATCHMAKING") {
+        console.log("Generating Match Making Report");
 
-                couponType: coupon_type || "",
+        const storedData = sessionStorage.getItem(
+          `matchMakingDetails_${bookingId}`
+        );
 
-                originalAmount: Number(oriamount || 0),
+        if (!storedData) {
+          throw new Error(
+            "Match Making form details not found in sessionStorage."
+          );
+        }
 
-                discount: Number(couponprice || 0),
+        const matchMakingPayload = JSON.parse(storedData);
 
-                cashback: Number(cashback || 0),
+        result = await downloadMatchmakingReport({
+          variables: {
+            bookingId,
+            payload: matchMakingPayload,
+          },
+        });
 
-                finalAmount: razorpayAmount / 100,
+        report =
+          result?.data?.downloadMatchmakingReport;
 
-                ipAddress: geoInfo.ip,
+      } else {
+        // All other Kundali reports
+        console.log("Generating Normal Kundali Report");
 
-                state: geoInfo.state,
+        result = await downloadKundaliReport({
+          variables: {
+            bookingId,
+          },
+        });
 
-                city: geoInfo.city,
+        report =
+          result?.data?.downloadKundaliReport;
+      }
 
-                country: geoInfo.country,
+      console.log("Kundali Report Response:", report);
 
-                platform: "WEB",
-              }
-            : {
-                userId: user?.id || "",
+      if (!report?.success) {
+        throw new Error(
+          report?.message ||
+          "Unable to generate Kundali report"
+        );
+      }
 
-                bookingId: bookingId,
+      if (!report?.pdfUrl) {
+        throw new Error("PDF URL not received from server");
+      }
 
-                couponId: coupon_id || "",
+      // Generate filename
+      const fileName =
+        `${report.productName || "Kundali"}${
+          report.reportYear
+            ? `-${report.reportYear}`
+            : ""
+        }.pdf`.replace(/\s+/g, "-");
 
-                couponCode: coupon_code || "",
+      // Download generated PDF
+      await downloadPdf(report.pdfUrl, fileName);
 
-                couponType: coupon_type || "",
+      // Remove stored Match Making details after successful download
+      if (currentProductCode === "MATCHMAKING") {
+        sessionStorage.removeItem(
+          `matchMakingDetails_${bookingId}`
+        );
+      }
 
-                discount: Number(couponprice || 0),
+      toast.success("Your Kundali PDF is ready!");
 
-                cashback: Number(cashback || 0),
+      route.push("/");
 
-                originalAmount: Number(oriamount || 0),
+    } else {
+      toast.success("Payment Successful");
+      route.push("/");
+    }
 
-                /*
-                 * Service order amount is assumed
-                 * to be returned in paise as well.
-                 */
-                finalAmount: razorpayAmount / 100,
+  } catch (error) {
+    console.error("Payment / Report Error:", error);
 
-                ipAddress: geoInfo.ip,
+    toast.error(
+      error?.message ||
+      "Payment successful, but report download failed."
+    );
 
-                state: geoInfo.state,
-
-                city: geoInfo.city,
-
-                country: geoInfo.country,
-
-                platform: "WEB",
-              },
-
-        handler: async function (response) {
-          console.log("Razorpay payment response:", response);
-
-          toast.success("Payment Successful");
-
-          route.push("/");
-        },
-
+  } finally {
+    setLoading(false);
+  }
+},
         modal: {
           ondismiss: function () {
             setLoading(false);
-
             toast.error("Payment Cancelled");
           },
         },
-
         theme: {
           color: "#fff49e",
         },
       };
 
-      setLoading(false);
-
-      if (typeof window === "undefined") {
-        throw new Error("Browser window not available");
-      }
-
-      if (!window.Razorpay) {
-        throw new Error("Razorpay SDK is not loaded yet. Please try again.");
-      }
-
       const razor = new window.Razorpay(options);
+
+      razor.on("payment.failed", function (response) {
+        console.error("Razorpay Payment Failed:", response.error);
+        toast.error(
+          response.error?.description || "Payment failed. Please try again.",
+        );
+      });
 
       razor.open();
     } catch (error) {
       console.error("Checkout Error:", error);
-
       setLoading(false);
-
       toast.error(error?.message || "Payment failed");
     }
   };
@@ -381,7 +544,7 @@ export default function PayOPT({
             disabled={loading}
             onClick={handleCheckout}
             key={idx}
-            className="bg-[linear-gradient(to_right,#a65ed677_54%,#ba38cb67_100%)] rounded-lg p-2 flex flex-col gap-1 items-center hover:scale-105 transition-transform shadow disabled:opacity-50 disabled:cursor-not-allowed"
+            className="bg-[linear-gradient(to_right,#a65ed677_54%,#ba38cb67_100%)] cursor-pointer rounded-lg p-2 flex flex-col gap-1 items-center hover:scale-105 transition-transform shadow disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Image
               src={method.icon}
