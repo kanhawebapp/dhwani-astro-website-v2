@@ -8,62 +8,10 @@ import { useState } from "react";
 import Swal from "sweetalert2";
 
 import PayOPT from "@/components/Smcompo/Paycomp/PayOPT";
-import { GET_COUPONS } from "@/app/graphql/gqlQuery";
+import { GET_COUPONS, GET_KUNDALI_BOOKING, VERIFY_KUNDALI_REPORT_COUPON } from "@/app/graphql/gqlQuery";
 
 // Replace this query's resolver/arguments if your backend uses a different name.
-export const GET_KUNDALI_BOOKING = gql`
- query GetKundaliBooking($bookingId: ID!) {
-    getKundaliBooking(bookingId: $bookingId) {
-      id
-      userId
-      kundaliProductId
-      name
-      gender
-      dob
-      tob
-      pob
-      latitude
-      longitude
-      timezone
-      language
-      productName
-      productCode
-      reportYear
-      amount
-      paymentStatus
-      reportStatus
-      canDownload
-      createdAt
-      updatedAt
-    }
-  }
-`;
 
-export const VERIFY_KUNDALI_REPORT_COUPON = gql`
-  mutation VerifyKundaliReportCoupon(
-    $input: VerifyKundaliReportCouponInput!
-  ) {
-    verifyKundaliReportCoupon(input: $input) {
-      success
-      message
-      coupon {
-        id
-        code
-        type
-        percentage
-        flatAmount
-        maxDiscount
-        minOrderAmount
-      }
-      originalAmount
-      discount
-      discountedPrice
-      gstAmount
-      cashback
-      payableAmount
-    }
-  }
-`;
 
 export default function KundaliPaymentPage() {
   const params = useParams();

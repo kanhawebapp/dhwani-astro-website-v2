@@ -1196,3 +1196,57 @@ export const GET_ASTROLOGER_PROFILE = gql`
     }
   }
 `;
+
+export const GET_KUNDALI_BOOKING = gql`
+ query GetKundaliBooking($bookingId: ID!) {
+    getKundaliBooking(bookingId: $bookingId) {
+      id
+      userId
+      kundaliProductId
+      name
+      gender
+      dob
+      tob
+      pob
+      latitude
+      longitude
+      timezone
+      language
+      productName
+      productCode
+      reportYear
+      amount
+      paymentStatus
+      reportStatus
+      canDownload
+      createdAt
+      updatedAt
+    }
+  }
+`;
+
+export const VERIFY_KUNDALI_REPORT_COUPON = gql`
+  mutation VerifyKundaliReportCoupon(
+    $input: VerifyKundaliReportCouponInput!
+  ) {
+    verifyKundaliReportCoupon(input: $input) {
+      success
+      message
+      coupon {
+        id
+        code
+        type
+        percentage
+        flatAmount
+        maxDiscount
+        minOrderAmount
+      }
+      originalAmount
+      discount
+      discountedPrice
+      gstAmount
+      cashback
+      payableAmount
+    }
+  }
+`;
