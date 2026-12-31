@@ -160,7 +160,7 @@ export default function PayOPT({
       let razorpayOrderId;
       let razorpayAmount;
       let razorpayKey;
-    let currentProductCode = "";
+      let currentProductCode = "";
       if (typeof window === "undefined") {
         throw new Error("Browser window not available");
       }
@@ -214,40 +214,39 @@ export default function PayOPT({
         razorpayOrderId = order?.orderId;
         razorpayAmount = Number(order?.amount || 0);
         razorpayKey = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
-     } else if (type === "KUNDALI") {
-  if (!bookingId) {
-    throw new Error("Kundali booking ID is required");
-  }
+      } else if (type === "KUNDALI") {
+        if (!bookingId) {
+          throw new Error("Kundali booking ID is required");
+        }
 
-  const result = await createDownloadReportOrder({
-    variables: {
-      input: {
-        bookingId,
-        couponCode: coupon_code || "",
-      },
-    },
-  });
+        const result = await createDownloadReportOrder({
+          variables: {
+            input: {
+              bookingId,
+              couponCode: coupon_code || "",
+            },
+          },
+        });
 
-  order = result?.data?.createDownloadReportOrder;
+        order = result?.data?.createDownloadReportOrder;
 
-  if (!order?.success) {
-    throw new Error(
-      order?.message || "Unable to create Kundali report order"
-    );
-  }
+        if (!order?.success) {
+          throw new Error(
+            order?.message || "Unable to create Kundali report order",
+          );
+        }
 
-  // Get product code directly from API response
-  currentProductCode = order?.productCode || "";
+        // Get product code directly from API response
+        currentProductCode = order?.productCode || "";
 
-  console.log("Kundali Product Code:", currentProductCode);
+        console.log("Kundali Product Code:", currentProductCode);
 
-  razorpayOrderId = order?.orderId;
-  razorpayAmount = Number(order?.amount || 0);
+        razorpayOrderId = order?.orderId;
+        razorpayAmount = Number(order?.amount || 0);
 
-  razorpayKey =
-    order?.razorpayKeyId ||
-    process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
-} else {
+        razorpayKey =
+          order?.razorpayKeyId || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+      } else {
         throw new Error(`Unsupported payment type: ${type}`);
       }
 
@@ -286,10 +285,6 @@ export default function PayOPT({
           platform: "WEB",
         };
       } else if (type === "KUNDALI") {
-        // Kundali booking, coupon and amount details
-        // are already saved by the backend.
-        //
-        // Only send additional frontend metadata.
         notes = {
           ipAddress: geoInfo.ip || "",
           state: geoInfo.state || "",
@@ -350,110 +345,96 @@ export default function PayOPT({
         },
         notes,
 
-      handler: async function (response) {
-  try {
-    setLoading(true);
+        handler: async function (response) {
+          try {
+            setLoading(true);
 
-    if (type === "KUNDALI") {
-      toast.success(
-        "Payment successful! Generating your report..."
-      );
+            if (type === "KUNDALI") {
+              toast.success("Payment successful! Generating your report...");
 
-      let result;
-      let report;
+              let result;
+              let report;
 
-      // MATCHMAKING report
-      if (currentProductCode === "MATCHMAKING") {
-        console.log("Generating Match Making Report");
+              // MATCHMAKING report
+              if (currentProductCode === "MATCHMAKING") {
+                console.log("Generating Match Making Report");
 
-        const storedData = sessionStorage.getItem(
-          `matchMakingDetails_${bookingId}`
-        );
+                const storedData = sessionStorage.getItem(
+                  `matchMakingDetails_${bookingId}`,
+                );
 
-        if (!storedData) {
-          throw new Error(
-            "Match Making form details not found in sessionStorage."
-          );
-        }
+                if (!storedData) {
+                  throw new Error(
+                    "Match Making form details not found in sessionStorage.",
+                  );
+                }
 
-        const matchMakingPayload = JSON.parse(storedData);
+                const matchMakingPayload = JSON.parse(storedData);
 
-        result = await downloadMatchmakingReport({
-          variables: {
-            bookingId,
-            payload: matchMakingPayload,
-          },
-        });
+                result = await downloadMatchmakingReport({
+                  variables: {
+                    bookingId,
+                    payload: matchMakingPayload,
+                  },
+                });
 
-        report =
-          result?.data?.downloadMatchmakingReport;
+                report = result?.data?.downloadMatchmakingReport;
+              } else {
+                // All other Kundali reports
+                console.log("Generating Normal Kundali Report");
 
-      } else {
-        // All other Kundali reports
-        console.log("Generating Normal Kundali Report");
+                result = await downloadKundaliReport({
+                  variables: {
+                    bookingId,
+                  },
+                });
 
-        result = await downloadKundaliReport({
-          variables: {
-            bookingId,
-          },
-        });
+                report = result?.data?.downloadKundaliReport;
+              }
 
-        report =
-          result?.data?.downloadKundaliReport;
-      }
+              console.log("Kundali Report Response:", report);
 
-      console.log("Kundali Report Response:", report);
+              if (!report?.success) {
+                throw new Error(
+                  report?.message || "Unable to generate Kundali report",
+                );
+              }
 
-      if (!report?.success) {
-        throw new Error(
-          report?.message ||
-          "Unable to generate Kundali report"
-        );
-      }
+              if (!report?.pdfUrl) {
+                throw new Error("PDF URL not received from server");
+              }
 
-      if (!report?.pdfUrl) {
-        throw new Error("PDF URL not received from server");
-      }
+              // Generate filename
+              const fileName = `${report.productName || "Kundali"}${
+                report.reportYear ? `-${report.reportYear}` : ""
+              }.pdf`.replace(/\s+/g, "-");
 
-      // Generate filename
-      const fileName =
-        `${report.productName || "Kundali"}${
-          report.reportYear
-            ? `-${report.reportYear}`
-            : ""
-        }.pdf`.replace(/\s+/g, "-");
+              // Download generated PDF
+              await downloadPdf(report.pdfUrl, fileName);
 
-      // Download generated PDF
-      await downloadPdf(report.pdfUrl, fileName);
+              // Remove stored Match Making details after successful download
+              if (currentProductCode === "MATCHMAKING") {
+                sessionStorage.removeItem(`matchMakingDetails_${bookingId}`);
+              }
 
-      // Remove stored Match Making details after successful download
-      if (currentProductCode === "MATCHMAKING") {
-        sessionStorage.removeItem(
-          `matchMakingDetails_${bookingId}`
-        );
-      }
+              toast.success("Your Kundali PDF is ready!");
 
-      toast.success("Your Kundali PDF is ready!");
+              route.push("/");
+            } else {
+              toast.success("Payment Successful");
+              route.push("/");
+            }
+          } catch (error) {
+            console.error("Payment / Report Error:", error);
 
-      route.push("/");
-
-    } else {
-      toast.success("Payment Successful");
-      route.push("/");
-    }
-
-  } catch (error) {
-    console.error("Payment / Report Error:", error);
-
-    toast.error(
-      error?.message ||
-      "Payment successful, but report download failed."
-    );
-
-  } finally {
-    setLoading(false);
-  }
-},
+            toast.error(
+              error?.message ||
+                "Payment successful, but report download failed.",
+            );
+          } finally {
+            setLoading(false);
+          }
+        },
         modal: {
           ondismiss: function () {
             setLoading(false);

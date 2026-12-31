@@ -364,7 +364,7 @@ const PAGE_LIMIT = 10;
 
                     <td className="px-4 py-3">
                    
-                      {row.invoiceNo.slice(0,12) || "-"}
+                      {/* {row.invoiceNo.slice(0,12) || "-"} */}
                   
                       <button
                         type="button"

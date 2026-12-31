@@ -8,13 +8,48 @@ const PaymentInvoice = React.forwardRef(({ data }, ref) => {
     const num = Number(value || 0);
     return num.toFixed(2);
   };
-  const formatDate = (timestamp) => {
-    return new Date(Number(timestamp)).toLocaleDateString("en-GB", {
-      day: "numeric",
+const formatDate = (value) => {
+  if (!value) return "-";
+
+  try {
+    let date;
+
+    if (value instanceof Date) {
+      date = value;
+    } else if (typeof value === "number") {
+      // Unix seconds or milliseconds
+      date = new Date(
+        value < 1e12 ? value * 1000 : value
+      );
+    } else if (typeof value === "string") {
+      const trimmed = value.trim();
+
+      if (!trimmed) return "-";
+
+      // Numeric timestamp string
+      if (/^\d+$/.test(trimmed)) {
+        const timestamp = Number(trimmed);
+        date = new Date(
+          timestamp < 1e12 ? timestamp * 1000 : timestamp
+        );
+      } else {
+        date = new Date(trimmed);
+      }
+    } else {
+      return "-";
+    }
+
+    if (isNaN(date.getTime())) return "-";
+
+    return date.toLocaleDateString("en-GB", {
+      day: "2-digit",
       month: "short",
       year: "numeric",
     });
-  };
+  } catch {
+    return "-";
+  }
+};
   const numberToWords = (num) => {
     if (!num || Number(num) === 0) return "Zero Rupees Only";
 
@@ -110,58 +145,111 @@ const PaymentInvoice = React.forwardRef(({ data }, ref) => {
   };
   return (
     <>
-      <style jsx global>{`
-        @page {
-          size: A4 portrait;
-          margin: 0;
-        }
+    <style jsx global>{`
+  @page {
+    size: A4 portrait;
+    margin: 0;
+  }
 
-        @media print {
-          html,
-          body {
-            width: 210mm;
-            margin: 0;
-            padding: 0;
-            background: white;
-          }
+  @media print {
+    html,
+    body {
+      width: 210mm;
+      height: 297mm;
+      margin: 0 !important;
+      padding: 0 !important;
+      background: white;
+    }
 
-          body {
-            display: flex;
-            justify-content: center;
-          }
+    body {
+      display: block;
+    }
 
-          .invoice-page {
-            width: 210mm;
-            min-height: 297mm;
-            margin: 0 auto;
-            box-sizing: border-box;
-          }
-        }
-      `}</style>
+    .invoice-page {
+      width: 210mm !important;
+      height: 297mm !important;
+      min-height: 0 !important;
+      max-height: 297mm !important;
+      margin: 0 !important;
+      padding: 7mm 9mm !important;
+      box-sizing: border-box !important;
+      overflow: hidden !important;
+      page-break-after: avoid !important;
+      break-after: avoid !important;
+      font-size: 10px !important;
+      zoom: 0.90;
+    }
+
+    .invoice-page table {
+      width: 100%;
+      font-size: 9px;
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
+
+    .invoice-page tr {
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
+      .invoice-page {
+  overflow: visible !important;
+}
+
+.invoice-header {
+  overflow: visible !important;
+  align-items: start;
+}
+
+.invoice-header > div {
+  min-height: 100px;
+  overflow: visible !important;
+}
+  }
+`}</style>
       <div
         ref={ref}
-        className=" invoice-page mx-auto box-border w-[210mm] min-h-[297mm] bg-white text-black px-[10mm] py-[9mm] text-[12px]"
+       className="invoice-page mx-auto box-border w-[210mm] min-h-[297mm] bg-white text-black px-[8mm] py-[7mm] text-[11px]"
         style={{
           fontFamily: "Arial, Helvetica, sans-serif",
         }}
       >
         <div className="flex items-start justify-between">
-          <div className="w-[32%] pt-2">
-            <div className="flex flex-col items-start">
-              <Image
-                width={100}
-                height={100}
-                src="/ds-img/logo.webp"
-                alt="logo"
-              />
-            </div>
-          </div>
+  <div className="w-[32%] pt-2">
+<div
+  style={{
+    width: "32%",
+    paddingTop: "8px",
+    height: "auto",
+    minHeight: "100px",
+    overflow: "visible",
+    display: "flex",
+    alignItems: "flex-start",
+  }}
+>
+  <Image
+    src="/ds-img/logo.webp"
+    alt="Dhwani Astro Logo"
+    width={150}
+    height={100}
+    priority
+    unoptimized
+    style={{
+      display: "block",
+      width: "130px",
+      height: "auto",
+      maxWidth: "100%",
+      objectFit: "contain",
+      objectPosition: "left top",
+    }}
+  />
+</div>
+</div>
           <div className="w-[68%] text-right">
-            <h1 className="text-[20px] font-bold">Payment Invoice</h1>
+            <h1 className="text-[18px] font-bold">Payment Invoice</h1>
 
-            <p className="text-[13px] mt-1">(Original for recipient)</p>
+            <p className="text-[11px] mt-1">(Original for recipient)</p>
 
-            <p className="font-bold mt-5">DHWANI ASTRO</p>
+            <p className="font-bold mt-3">DHWANI ASTRO</p>
 
             <p>Supplier GSTIN: {data.supplierGSTIN || "-"}</p>
 
@@ -175,7 +263,7 @@ const PaymentInvoice = React.forwardRef(({ data }, ref) => {
           </div>
         </div>
 
-        <div className="mt-11 grid grid-cols-2 gap-8">
+        <div className="mt-9 grid grid-cols-2 gap-8">
           <div>
             <p className="font-bold mb-2">Customer Address :</p>
 
@@ -189,7 +277,7 @@ const PaymentInvoice = React.forwardRef(({ data }, ref) => {
 
             <p>{data.country || "India"}</p>
 
-            <div className="mt-5">
+            <div className="mt-4">
               <p className="font-bold">Place of Supply :</p>
 
               <p>{data.placeOfSupply || data.state || ""}</p>
@@ -202,19 +290,17 @@ const PaymentInvoice = React.forwardRef(({ data }, ref) => {
               {data.transactionId || "-"}
             </p>
 
-            <p className="mt-3">
+            <p className="mt-2">
               <span className="font-bold">Payment Id :</span>{" "}
               {data.paymentOrderId || data.razorpayOrderId || "-"}
             </p>
 
-       
-
-            <p className="mt-3">
+            <p className="mt-2">
               <span className="font-bold">Invoice No :</span>{" "}
               {data.invoiceNo || "-"}
             </p>
 
-            <p className="mt-3">
+            <p className="mt-2">
               <span className="font-bold">Date :</span>{" "}
               {formatDate(data.createdAt)}
             </p>
@@ -225,7 +311,7 @@ const PaymentInvoice = React.forwardRef(({ data }, ref) => {
           MAIN PAYMENT TABLE
       ========================================================= */}
 
-        <div className="mt-[45px]">
+        <div className="mt-[35px]">
           <table className="w-full border-collapse border border-black">
             <thead>
               <tr className="font-bold text-center">
@@ -278,11 +364,11 @@ const PaymentInvoice = React.forwardRef(({ data }, ref) => {
             <tbody>
               {/* Item */}
               <tr>
-          <td className="border border-black px-2 py-2">
-  {data.rechargePackName
-    ? "Wallet Recharge"
-    : data.serviceName || "Dhwani Astro Services"}
-</td>
+                <td className="border border-black px-2 py-2">
+                  {data.rechargePackName
+                    ? "Wallet Recharge"
+                    : data.serviceName || "Dhwani Astro Services"}
+                </td>
 
                 <td className="border border-black px-2 py-2 text-right">
                   ₹{money(data.amount)}

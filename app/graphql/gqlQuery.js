@@ -1250,3 +1250,147 @@ export const VERIFY_KUNDALI_REPORT_COUPON = gql`
     }
   }
 `;
+
+export const GET_KUNDALI_REPORT_PAYMENT_LOGS = gql`
+  query GetKudaliReportPaymentLogs(
+    $page: Int
+    $limit: Int
+    $productCode: String
+    $status: PaymentOrderStatus
+    $startDate: String
+    $endDate: String
+  ) {
+    getKudaliReportPaymentLogs(
+      page: $page
+      limit: $limit
+      productCode: $productCode
+      status: $status
+      startDate: $startDate
+      endDate: $endDate
+    ) {
+      success
+      message
+      data {
+        id
+        userId
+        bookingId
+        kundaliProductId
+        productName
+        productCode
+        productImage
+        category
+        name
+        gender
+        dob
+        tob
+        pob
+        reportYear
+        language
+        razorpayOrderId
+        razorpayPaymentId
+        amount
+        totalAmount
+        payableAmount
+        couponId
+        discount
+        cashback
+        currency
+        status
+        paymentStatus
+        failureReason
+        reportStatus
+        canDownload
+        generatedAt
+        downloadCount
+        lastDownloadedAt
+        paidAt
+        createdAt
+        updatedAt
+      }
+      pagination {
+        totalRecords
+        totalPages
+        currentPage
+        limit
+      }
+    }
+  }
+`;
+
+
+
+export const GET_KUNDALI_REPORT_INVOICE = gql`
+query GetKundaliReportInvoice($transactionId: ID!) {
+  getKundaliReportInvoice(transactionId: $transactionId) {
+    id
+    invoiceNo
+    transactionId
+    paymentOrderId
+    bookingId
+    userId
+
+    razorpayOrderId
+    razorpayPaymentId
+
+    kundaliProductId
+    productName
+    productCode
+    productImage
+    category
+    reportYear
+    language
+    reportStatus
+
+    serviceType
+    serviceId
+    serviceName
+
+    originalAmount
+    amount
+    discount
+    cashback
+    taxableAmount
+
+    sgst
+    cgst
+    igst
+
+    sgstRate
+    cgstRate
+    igstRate
+    gstRate
+
+    totalTax
+    totalAmount
+    amountReceived
+    amountInWords
+
+    currency
+    paymentStatus
+
+    userName
+    mobile
+    city
+    state
+    pincode
+    country
+    placeOfSupply
+    platform
+
+    supplierGSTIN
+    supplierAddress
+    supplierState
+    website
+    email
+    recipientGSTIN
+    transactionHistoryUrl
+    hsnSac
+    reverseCharge
+    panNumber
+    taxDetailsVerified
+
+    paidAt
+    createdAt
+    updatedAt
+  }
+}`;
