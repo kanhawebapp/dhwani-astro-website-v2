@@ -25,6 +25,29 @@ const GET_FREE_SERVICES = gql`
     }
   }
 `;
+
+const GET_KUNDALI_PRODUCTS = gql`
+  query GetKundaliProducts {
+    getKundaliProducts {
+      data {
+        id
+        name
+        code
+        category
+        description
+        image
+        price
+        isActive
+      }
+      totalCount
+    }
+  }
+`;
+const PDF_REPORT_CATEGORIES = {
+  KUNDLI_LIFE: "KUNDLI & LIFE",
+  LOVE_CAREER_FAMILY: "LOVE, CAREER & FAMILY",
+  NUMEROLOGY_REMEDIES: "NUMEROLOGY & OTHERS",
+};
 export default function Navbarmob() {
   const { user, setUser, isLoggedIn, setIsLoggedIn } = useContext(AuthContext);
 
@@ -33,19 +56,55 @@ export default function Navbarmob() {
   const [isOpen, setIsOpen] = useState(false);
   const [isDhwaniOpen, setIsDhwaniOpen] = useState(false);
   const [isFreeOpen, setIsFreeOpen] = useState(false);
+  const [isPdfOpen, setIsPdfOpen] = useState(false);
 
+  const {
+    data: pdfData,
+    loading: pdfLoading,
+    error: pdfError,
+  } = useQuery(GET_KUNDALI_PRODUCTS);
+
+  const pdfReports =
+    pdfData?.getKundaliProducts?.data?.filter((item) => item.isActive) || [];
   const { data, loading, error } = useQuery(GET_FREE_SERVICES);
-useEffect(() => {
-  if (isOpen) {
-    document.body.style.overflow = "hidden";
-  } else {
-    document.body.style.overflow = "";
-  }
 
-  return () => {
-    document.body.style.overflow = "";
-  };
-}, [isOpen]);
+const CATEGORY_ORDER = {
+  KUNDLI_LIFE: 1,
+  LOVE_CAREER_FAMILY: 2,
+  NUMEROLOGY_REMEDIES: 3,
+};
+
+const groupedPdfReports = Object.entries(
+  pdfReports
+    .filter((item) => item.isActive)
+    .reduce((groups, item) => {
+      const category = item.category || "OTHER";
+
+      if (!groups[category]) {
+        groups[category] = [];
+      }
+
+      groups[category].push(item);
+
+      return groups;
+    }, {})
+).sort(([a], [b]) => {
+  return (
+    (CATEGORY_ORDER[a] ?? 999) -
+    (CATEGORY_ORDER[b] ?? 999)
+  );
+});
+  useEffect(() => {
+    if (isOpen) {
+      document.body.style.overflow = "hidden";
+    } else {
+      document.body.style.overflow = "";
+    }
+
+    return () => {
+      document.body.style.overflow = "";
+    };
+  }, [isOpen]);
   const freeServices =
     data?.getFreeServices?.data?.map((item) => ({
       id: item.id,
@@ -173,7 +232,7 @@ useEffect(() => {
               aria-label="Close Menu"
               className=" text-[#8334e4]"
               onClick={() => setIsOpen(false)}
-             >
+            >
               <svg
                 width={18}
                 height={18}
@@ -210,6 +269,84 @@ useEffect(() => {
               </li>
             ))}
 
+            {/* PDF REPORTS MOBILE */}
+
+            <li className="w-full">
+              <button
+                aria-label="Toggle PDF Reports Menu"
+                aria-expanded={isPdfOpen}
+                className="flex items-center justify-between w-full text-sm text-[#2f1254] hover:text-[#8334e4]"
+                onClick={() => setIsPdfOpen(!isPdfOpen)}
+              >
+                <div className="flex items-center space-x-3">
+                  <Image
+                    src="/prblm/tarot-ca.png"
+                    width={20}
+                    height={20}
+                    priority
+                    alt="PDF Reports"
+                  />
+
+                  <h2 className="text-sm">PDF Reports</h2>
+                </div>
+
+                <svg
+                  className={`transition-transform duration-300 ${
+                    isPdfOpen ? "rotate-180" : ""
+                  }`}
+                  fill="#000000"
+                  width={18}
+                  height={18}
+                  viewBox="0 -6 524 524"
+                >
+                  <path d="M64 191L98 157 262 320 426 157 460 191 262 387 64 191Z" />
+                </svg>
+              </button>
+
+              {isPdfOpen && (
+                <ul className="pl-8 mt-3 space-y-4">
+                  {pdfLoading ? (
+                    <li className="text-sm text-[#2f1254]">
+                      Loading PDF Reports...
+                    </li>
+                  ) : pdfError ? (
+                    <li className="text-sm text-red-500">
+                      Unable to load reports
+                    </li>
+                  ) : groupedPdfReports.length === 0 ? (
+                    <li className="text-sm text-gray-500">
+                      No PDF Reports Available
+                    </li>
+                  ) : (
+                    groupedPdfReports.map(([category, reports]) => (
+                      <li key={category} className="mobile-pdf-category">
+                        <h3 className="text-xs font-bold uppercase tracking-wide text-[#7f1728] mb-3">
+                          {PDF_REPORT_CATEGORIES[category] || category}
+                        </h3>
+
+                        <ul className="space-y-2">
+                          {reports.map((item) => (
+                            <li key={item.id}>
+                              <Link
+                                href={`/pdf-reports/${item.code}`}
+                                onClick={() => {
+                                  setIsOpen(false);
+                                  setIsPdfOpen(false);
+                                }}
+                                className="mobile-pdf-link block text-sm text-[#2f1254] px-3 py-2 rounded-lg transition-all duration-200"
+                              >
+                                {item.name}
+                              </Link>
+                            </li>
+                          ))}
+                        </ul>
+                      </li>
+                    ))
+                  )}
+                </ul>
+              )}
+            </li>
+
             <li className="w-full">
               <button
                 aria-label="Toggle Dhwani Store Menu"
@@ -242,11 +379,11 @@ useEffect(() => {
                 <ul className="pl-8 mt-2 space-y-2">
                   {dhwaniStoreItems.map((item) => (
                     <li key={item.id}>
-                  <Link
-  href={item.href}
-  onClick={() => setIsOpen(false)}
-  className="flex items-center space-x-3 text-[#2f1254] hover:text-[#8334e4]"
->
+                      <Link
+                        href={item.href}
+                        onClick={() => setIsOpen(false)}
+                        className="flex items-center space-x-3 text-[#2f1254] hover:text-[#8334e4]"
+                      >
                         <Image
                           src={item.src}
                           width={20}
@@ -294,11 +431,11 @@ useEffect(() => {
                 <ul className="pl-8 mt-2 space-y-2">
                   {freeServices.map((item) => (
                     <li key={item.id}>
-                    <Link
-  href={`/${item.slug}`}
-  onClick={() => setIsOpen(false)}
-  className="flex items-center space-x-3 text-[#2f1254] hover:text-[#8334e4]"
->
+                      <Link
+                        href={`/${item.slug}`}
+                        onClick={() => setIsOpen(false)}
+                        className="flex items-center space-x-3 text-[#2f1254] hover:text-[#8334e4]"
+                      >
                         {/* <Image
                           src={item.src}
                           width={20}
@@ -341,6 +478,70 @@ useEffect(() => {
               </Link>
             </li>
           ))}
+          {/* PDF REPORTS DESKTOP */}
+
+          <li className="drop-free-new desk-nav-li relative">
+            <Link
+              href="#"
+              className="flex flex-col items-center gap-1 head-wrap"
+            >
+              <Image
+                className="img-head-nav sm:w-6 sm:h-6 md:w-7 md:h-7 lg:w-9 lg:h-9"
+                src="/prblm/tarot-ca.png"
+                width={35}
+                height={35}
+                alt="PDF Reports"
+                priority
+              />
+
+              <h3 className="head-spn text-black text-xs sm:text-[10px] lg:text-[12px]">
+                PDF Reports
+              </h3>
+            </Link>
+
+            <ul
+              style={{
+                "--pdf-category-count": groupedPdfReports.length,
+                gridTemplateColumns: `repeat(${groupedPdfReports.length}, 180px)`,
+                width: `${Math.max(groupedPdfReports.length, 1) * 180}px`,
+              }}
+              className={`free-service-drop-n pdf-mega-menu ${
+                groupedPdfReports.length > 0 ? "pdf-mega-menu-grid" : ""
+              }`}
+            >
+              {pdfLoading ? (
+                <li className="px-6 py-5 text-sm">Loading Reports...</li>
+              ) : pdfError ? (
+                <li className="px-6 py-5 text-sm text-red-500">
+                  Unable to load reports
+                </li>
+              ) : groupedPdfReports.length === 0 ? (
+                <li className="px-6 py-5 text-sm">No Reports Available</li>
+              ) : (
+                groupedPdfReports.map(([category, reports]) => (
+                  <li key={category} className="pdf-mega-column">
+                    <h3 className="pdf-mega-heading text-start">
+                      {PDF_REPORT_CATEGORIES[category] || category}
+                    </h3>
+
+                    <ul className="pdf-mega-list">
+                      {reports.map((item) => (
+                        <li key={item.id} className="flex self-start items-start justify-start justify-self-start">
+                          <Link
+                            href={`/pdf-reports/${item.code}`}
+                            className="pdf-mega-link flex self-start items-start justify-start justify-self-start"
+                          >
+                            <span className="">{item.name}</span>
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  </li>
+                ))
+              )}
+            </ul>
+          </li>
+
           <li className="drop-free-new desk-nav-li">
             <Link
               href="#"

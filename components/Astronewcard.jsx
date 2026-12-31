@@ -475,7 +475,7 @@ export default function Astronewcard() {
                     </div>
 
                     <div className="flex justify-around w-full mt-1 space-x-4 md:mt-1">
-                      {/* CALL BUTTON */}
+                    
                       {(() => {
                         const callStatus = getAstroStatus(astro, "call");
 
@@ -530,7 +530,7 @@ export default function Astronewcard() {
                         );
                       })()}
 
-                      {/* CHAT BUTTON */}
+                   
                       {(() => {
                         const chatStatus = getAstroStatus(astro, "chat");
 

@@ -125,6 +125,36 @@ export default function Header({ openSignInModal }) {
         aria-label="Main navigation"
         className="flex items-center justify-end gap-2 sm:gap-4"
       >
+           <Link
+      href="/subscription"
+      aria-label="Explore Divya Plans subscriptions"
+      className="subscription-glow-btn group relative inline-flex shrink-0 items-center justify-center gap-2 overflow-hidden rounded-full p-[1.5px] transition-all duration-300 hover:scale-[1.04] active:scale-95"
+    >
+  
+      <span className="absolute inset-[-100%] subscription-border-animation" />
+
+     
+      <span className="relative flex items-center gap-2 rounded-full bg-gradient-to-r from-[#FFF0B8] via-[#E9C46A] to-[#F9E3A0] px-4 py-2 sm:px-5 sm:py-2.5">
+
+ 
+        <svg  className="h-4 w-4 text-[#70421D] transition-transform duration-300 group-hover:rotate-12 group-hover:scale-110" fill="currentColor"  viewBox="0 0 640 640"><path  d="M345 151.2C354.2 143.9 360 132.6 360 120C360 97.9 342.1 80 320 80C297.9 80 280 97.9 280 120C280 132.6 285.9 143.9 295 151.2L226.6 258.8C216.6 274.5 195.3 278.4 180.4 267.2L120.9 222.7C125.4 216.3 128 208.4 128 200C128 177.9 110.1 160 88 160C65.9 160 48 177.9 48 200C48 221.8 65.5 239.6 87.2 240L119.8 457.5C124.5 488.8 151.4 512 183.1 512L456.9 512C488.6 512 515.5 488.8 520.2 457.5L552.8 240C574.5 239.6 592 221.8 592 200C592 177.9 574.1 160 552 160C529.9 160 512 177.9 512 200C512 208.4 514.6 216.3 519.1 222.7L459.7 267.3C444.8 278.5 423.5 274.6 413.5 258.9L345 151.2z"/></svg>
+
+        <span className="whitespace-nowrap text-xs  tracking-wide text-[#512B19] sm:text-xs">
+          Dhwani Privilege
+        </span>
+
+        <svg
+          className="h-3.5 w-3.5 text-[#70421D] transition-transform duration-300 group-hover:translate-x-1"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.5"
+          aria-hidden="true"
+        >
+          <path d="M5 12h14M13 6l6 6-6 6" />
+        </svg>
+      </span>
+    </Link>
         {/* Language */}
         <LanguageSwitcher />
 
@@ -332,7 +362,7 @@ export default function Header({ openSignInModal }) {
                     >
                       📞 Call History
                     </Link>
-                           <Link
+                    <Link
                       href="/dashboard/live-history"
                       onClick={() => setIsUserOpen(false)}
                       role="menuitem"
@@ -435,7 +465,6 @@ export default function Header({ openSignInModal }) {
                     >
                       ✨ Payment Logs
                     </Link>
-                
                   </div>
 
                   {/* Logout */}

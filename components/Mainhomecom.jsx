@@ -1,5 +1,8 @@
 // import Astronewcard from "./Astronewcard";
 import AstrologerSection from "./Custom/AstrologerSection"
+import SubscriptionAstrologerCarousel from "./Custom/SubscriptionAstrologerCarousel"
+
+
 import SpinnerHome from "./Custom/SpinnerHome";
 import Banner from "./Custom/Banner"
 import AstrostoreLazy from "./Custom/AstrostoreSection";
@@ -12,8 +15,9 @@ import AboutUsLazy from "./Custom/AboutUs.lazy";
 import DownappSection from "./Custom/DownappSection";
 import PujaSection from "../components/Homepagecomp/PujaSection.lazy"
 import RemedyCalculatorLazy from "./Custom/RemedyCalculator.lazy"
-// import Consulque from "./Consulque";
 // import ProblembaseClient from "./Custom/ProblembaseClient";
+
+import HomeSeoContent from "./HomeSeoContent";
 
 
 
@@ -26,6 +30,7 @@ export default function Mainhomecom() {
 
       
       <AstrologerSection />
+      <SubscriptionAstrologerCarousel />
       {/* <Consulque /> */}
 
      
@@ -51,6 +56,7 @@ export default function Mainhomecom() {
       <FAQueLazy />
 
       <TestimonLazy />
+      <HomeSeoContent />
 
       <AboutUsLazy />
 
