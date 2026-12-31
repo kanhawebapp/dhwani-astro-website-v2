@@ -4,11 +4,15 @@
 import { useState } from "react";
 import ServicesBankPaymentLogs from "./ServiceLogs";
 import RechargePaymentLogs from "./RechargeLogs";
+import KundaliReportLogs from "./KundaliReportLogs";
+
 
 
 const tabs = [
   { id: "services", label: "Services Payments" },
   { id: "recharge", label: "Recharge Payments" },
+    { id: "kundaliReport", label: "Kundali Report Payments" },
+
 ];
 
 export default function PaymentLogsTabs() {
@@ -54,6 +58,8 @@ export default function PaymentLogsTabs() {
       >
         {activeTab === "services" && <ServicesBankPaymentLogs />}
         {activeTab === "recharge" && <RechargePaymentLogs />}
+                {activeTab === "kundaliReport" && <KundaliReportLogs />}
+
       </div>
     </div>
   );

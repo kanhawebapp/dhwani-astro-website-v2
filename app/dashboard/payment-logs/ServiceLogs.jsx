@@ -568,7 +568,7 @@ export default function ServicesBankPaymentLogs() {
             width: "210mm",
             background: "#ffffff",
           }}
-        >
+         >
           {invoiceData && (
             <PaymentInvoice ref={invoiceRef} data={invoiceData} />
           )}
