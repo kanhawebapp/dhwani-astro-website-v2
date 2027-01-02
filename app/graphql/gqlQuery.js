@@ -1394,3 +1394,82 @@ query GetKundaliReportInvoice($transactionId: ID!) {
     updatedAt
   }
 }`;
+
+export const GET_SUBSCRIPTION_PLANS = gql`
+  query GetSubscriptionPlans {
+    getSubscriptionPlans(
+      filter: {
+        page: 1
+        limit: 10
+      }
+    ) {
+      success
+      message
+      data {
+        id
+        name
+        code
+        description
+        price
+        currency
+        validityDays
+        unlimitedSessions
+        sessionsPerPeriod
+        quotaPeriod
+        maxMinutesPerSession
+        allowedServices
+        badge
+        sortOrder
+        isPopular
+        isActive
+        details {
+          id
+          title
+          description
+          sortOrder
+          isActive
+        }
+        createdAt
+        updatedAt
+      }
+      totalCount
+      currentPage
+      totalPages
+    }
+  }
+`;
+export const GET_SUBSCRIPTION_PLAN_ASTROLOGERS = gql`
+  query GetSubscriptionPlanAstrologers {
+    getSubscriptionPlanAstrologers {
+      id
+      price
+
+      plan {
+        id
+        name
+        code
+        price
+        currency
+        validityDays
+      }
+
+      astrologer {
+        id
+        name
+        displayName
+        profilePic
+        experience
+        rating
+        languages
+        skills
+        problems
+        
+        isOnline
+        isChatActive
+        isCallActive
+        isEligibleChat
+        isEligibleCall
+      }
+    }
+  }
+`;

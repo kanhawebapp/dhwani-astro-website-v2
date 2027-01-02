@@ -135,6 +135,26 @@ element.style {
   );
 }
 
+.input-field {
+  width: 100%;
+  padding: 10px 14px;
+  border: 1px solid #e9d5ff;
+  border-radius: 10px;
+  outline: none;
+  font-size: 14px;
+  background: white;
+  color: #171717;
+}
+
+.input-field:focus {
+  border-color: #9333ea;
+  box-shadow: 0 0 0 2px rgba(147, 51, 234, 0.1);
+}
+
+.input-field::placeholder {
+  color: #9ca3af;
+}
+
 .pdf-mega-column {
   min-width: 0;
   padding: 28px 26px;

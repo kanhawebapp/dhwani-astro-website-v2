@@ -133,22 +133,29 @@ const groupedPdfReports = Object.entries(
       ulname: `${t.navbar.n2}`,
       href: "/astrologer/call",
     },
-    {
+      {
       id: 3,
+      src: "/ds-img/infinity.png",
+      alt: "Unlimited",
+      ulname: `${t.navbar.n22}`,
+      href: "/subscription/unlimited",
+    },
+    {
+      id: 4,
       src: "/ds-img/instagram-live.png",
       alt: "live",
       ulname: `${t.navbar.n3}`,
       href: "/astrologer/liveStream",
     },
     {
-      id: 4,
+      id: 5,
       src: "/ds-img/muladharax.png",
       alt: "Protect",
       ulname: `${t.navbar.n4}`,
       href: "https://shop.dhwaniastro.com/collections/kavach",
     },
     {
-      id: 5,
+      id: 6,
       src: "/prblm/healingnw.png",
       alt: "Heal",
       ulname: `${t.navbar.n5}`,
